@@ -4,7 +4,7 @@ Accounts for the rooms of [kod](https://github.com/rakunlabs/kod), a code editor
 
 It signs people in, knows who may enter which room, and signs tickets for that. The messages of the rooms go through [`kod-server`](https://github.com/rakunlabs/kod#the-server), which checks the tickets. Neither of the two can read what is in a room: that key is in the part of an invitation after `#`, which nobody sends to a server.
 
-The two never talk to each other: kod gets a ticket here and shows it to `kod-server`. [How they work together](https://github.com/rakunlabs/kod/blob/main/docs/protocol.md#how-the-relay-and-the-accounts-work-together) has a picture of that and says what happens when one of them is down. The rest of that page is the exact protocol. *kod itself can't sign in yet.*
+The two never talk to each other: kod gets a ticket here and shows it to `kod-server`. [How they work together](https://github.com/rakunlabs/kod/blob/main/docs/protocol.md#how-the-relay-and-the-accounts-work-together) has a picture of that and says what happens when one of them is down. The rest of that page is the exact protocol.
 
 ## Run it
 
