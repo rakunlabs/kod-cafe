@@ -143,7 +143,8 @@ func Schema(dialect Dialect, prefix string) []string {
 	disabled BOOLEAN NOT NULL,
 	attributes TEXT NOT NULL,
 	created_at BIGINT NOT NULL,
-	updated_at BIGINT NOT NULL
+	updated_at BIGINT NOT NULL,
+	signed_out_at BIGINT NOT NULL DEFAULT 0
 )`,
 		`CREATE TABLE IF NOT EXISTS ` + prefix + `clients (
 	id ` + key + ` PRIMARY KEY,

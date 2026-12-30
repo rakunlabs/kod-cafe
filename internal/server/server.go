@@ -20,6 +20,8 @@ import (
 	authkit "github.com/rakunlabs/kod-cafe/internal/auth"
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
 	"github.com/rakunlabs/kod-cafe/internal/config"
+	"github.com/rakunlabs/kod-cafe/internal/limit"
+	"github.com/rakunlabs/kod-cafe/internal/mail"
 	"github.com/rakunlabs/kod-cafe/internal/providers"
 	"github.com/rakunlabs/kod-cafe/internal/relays"
 	"github.com/rakunlabs/kod-cafe/internal/rooms"
@@ -58,12 +60,28 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 		return nil, err
 	}
 
+	box, err := seal.New(cfg.TicketKey)
+	if err != nil {
+		return nil, fmt.Errorf("encryption; %w", err)
+	}
+
+	mails, err := mail.New(ctx, st, box)
+	if err != nil {
+		return nil, fmt.Errorf("mail; %w", err)
+	}
+
+	limiter, err := limit.New(time.Hour)
+	if err != nil {
+		return nil, fmt.Errorf("limits; %w", err)
+	}
+
 	kit, err := authkit.New(ctx, authkit.Config{
 		ExternalURL: external,
 		Login:       auth.Config{UI: auth.UIConfig{Title: "kod"}},
 		Users: users.Config{
-			Signup:    cfg.Signup,
-			Bootstrap: cfg.Admin,
+			Signup:          cfg.Signup,
+			SignupElsewhere: mails.Enabled,
+			Bootstrap:       cfg.Admin,
 		},
 		OAuth: authkit.OAuth{
 			Enabled:      true,
@@ -87,14 +105,18 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 		return nil, err
 	}
 
-	box, err := seal.New(cfg.TicketKey)
-	if err != nil {
-		_ = kit.Close()
+	web := &pages{
+		kit: kit, box: box, relays: control, mail: mails, limit: limiter, users: st,
+		external: external, name: nameOf(external), signup: cfg.Signup,
+	}
+	for _, link := range web.links() {
+		if err := kit.Auth.Registry().Add(link); err != nil {
+			_ = kit.Close()
 
-		return nil, fmt.Errorf("encryption; %w", err)
+			return nil, fmt.Errorf("sign-in page; %w", err)
+		}
 	}
 
-	web := &pages{kit: kit, box: box, relays: control}
 	web.providers, err = providers.New(ctx, st, kit.Users, box, kit.Auth.Registry(), external, web)
 	if err != nil {
 		_ = kit.Close()
@@ -108,7 +130,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 	}
 
 	mux := ada.New()
-	mux.Use(mrecover.Middleware(), mlog.Middleware())
+	mux.Use(mrecover.Middleware(), hideTokens, mlog.Middleware(), web.limitSignup)
 
 	mux.GET("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := st.Ping(r.Context()); err != nil {

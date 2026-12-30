@@ -171,8 +171,9 @@ func invalid(format string, args ...any) error {
 
 // Add sets up a provider. The secret is not sealed yet.
 func (s *Service) Add(ctx context.Context, p Provider) error {
-	if !validName.MatchString(p.Name) || p.Name == "local" {
-		return invalid("the name can have up to 32 small letters, digits and -, and can't be local")
+	// The login page has these itself.
+	if !validName.MatchString(p.Name) || slices.Contains([]string{"local", "signup", "forgot"}, p.Name) {
+		return invalid("the name can have up to 32 small letters, digits and -, and can't be local, signup or forgot")
 	}
 	if p.Kind == GitHub && p.Issuer == "" {
 		p.Issuer = githubURL

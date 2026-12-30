@@ -56,6 +56,17 @@
 <h1>{{.User.Username}}</h1>
 {{with .User.Email}}<p class="soft">{{.}}</p>{{end}}
 {{with .Error}}<p class="bad" role="alert">{{.}}</p>{{end}}
+{{if .Mail}}
+{{if not .User.Email}}<p>Add an email address, so that you can get back in if you forget your password.</p>{{end}}
+<details>
+  <summary>{{if .User.Email}}Change{{else}}Add{{end}} email address</summary>
+  <form method="post" action="/account/email">
+    <label>New address <input name="email" type="email" required autocomplete="email"></label>
+    {{if .User.HasPassword}}<label>Your password <input name="password" type="password" required autocomplete="current-password"></label>{{end}}
+    <button>Send link</button>
+  </form>
+</details>
+{{end}}
 {{if .Connections}}
 <h2>Ways to sign in</h2>
 <ul class="rows">
@@ -74,7 +85,7 @@
 {{end}}
 {{if .Admin}}
 <h2>Administration</h2>
-<p><a href="/api/admin/users/ui/">Users</a> · <a href="/admin/rooms">Open rooms</a> · <a href="/admin/providers">Sign-in providers</a></p>
+<p><a href="/api/admin/users/ui/">Users</a> · <a href="/admin/rooms">Open rooms</a> · <a href="/admin/providers">Sign-in providers</a> · <a href="/admin/mail">Mail</a></p>
 {{end}}
 {{end}}
 
@@ -164,5 +175,94 @@
 {{else}}
 <p>There is no relay in the settings. <code>relay_admin</code> needs the address of a <code>kod-server</code> and its admin key.</p>
 {{end}}
+<p><a href="/account">Your account</a></p>
+{{end}}
+
+{{define "ask"}}{{template "head" .Title}}
+<h1>{{.Title}}</h1>
+<p>{{.Text}}</p>
+<form method="post" action="{{.Action}}">
+  <label>Email address <input name="email" type="email" required autocomplete="email" autofocus></label>
+  {{with .Error}}<p class="bad" role="alert">{{.}}</p>{{end}}
+  <button class="main">{{.Button}}</button>
+</form>
+<p><a href="/login/">Back to the sign-in page</a></p>
+{{end}}
+
+{{define "sent"}}{{template "head" "Look into your mails"}}
+<h1>Look into your mails</h1>
+<p>There is a mail for {{.}} in a moment. Open the link in it in this browser. If it doesn't come, look into the spam folder.</p>
+{{end}}
+
+{{define "signup"}}{{template "head" "Create an account"}}
+<h1>Create an account</h1>
+<p>For {{.Email}}. The username is what others see in a room, and you can't change it later.</p>
+<form method="post" action="/signup/confirm">
+  <input type="hidden" name="token" value="{{.Token}}">
+  <label>Username <input name="username" value="{{.Username}}" required minlength="2" maxlength="64" autocomplete="username" autofocus></label>
+  <label>Password <small>At least 8 characters.</small> <input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+  {{with .Error}}<p class="bad" role="alert">{{.}}</p>{{end}}
+  <button class="main">Create account</button>
+</form>
+{{end}}
+
+{{define "reset"}}{{template "head" "New password"}}
+<h1>Choose a new password</h1>
+<p>You are signed out everywhere else, also in kod.</p>
+<form method="post" action="/reset">
+  <input type="hidden" name="token" value="{{.Token}}">
+  <label>Username <input value="{{.Username}}" readonly autocomplete="username"></label>
+  <label>New password <small>At least 8 characters.</small> <input name="password" type="password" required minlength="8" autocomplete="new-password" autofocus></label>
+  {{with .Error}}<p class="bad" role="alert">{{.}}</p>{{end}}
+  <button class="main">Save</button>
+</form>
+{{end}}
+
+{{define "email"}}{{template "head" "Email address"}}
+<h1>Use this address?</h1>
+<p>{{.Email}}</p>
+<form method="post" action="/account/email/confirm">
+  <input type="hidden" name="token" value="{{.Token}}">
+  <button class="main">Use it</button>
+</form>
+{{end}}
+
+{{define "mail"}}{{template "head" "Mail"}}
+<h1>Mail</h1>
+<p>With mails, new accounts need an address that works, and people can choose a new password if they forgot theirs.</p>
+{{with .Error}}<p class="bad" role="alert">{{.}}</p>{{end}}
+{{with .Notice}}<p role="status">{{.}}</p>{{end}}
+{{with .Failed}}<p class="bad">The last mail didn't get out, at {{.Time.Format "2006-01-02 15:04"}}: {{.Why}}</p>{{end}}
+<form method="post" action="/admin/mail">
+  <label><input type="checkbox" name="enabled"{{if .Enabled}} checked{{end}}> Send mails</label>
+  <label>Sender <input name="from" type="email" value="{{.From}}" required placeholder="hello@example.com" autocomplete="off"></label>
+  <label>Name of the sender <input name="from_name" value="{{.FromName}}" autocomplete="off"></label>
+  <label>Send with
+    <select name="provider">
+      <option value="smtp"{{if eq .Provider "smtp"}} selected{{end}}>An SMTP server</option>
+      <option value="nightmail"{{if eq .Provider "nightmail"}} selected{{end}}>Nightmail</option>
+    </select></label>
+  <h2>SMTP server</h2>
+  <label>Server <input name="host" value="{{.Host}}" placeholder="smtp.example.com" autocomplete="off"></label>
+  <label>Encryption
+    <select name="security">
+      <option value="starttls"{{if eq .Security "starttls"}} selected{{end}}>STARTTLS, usually port 587</option>
+      <option value="tls"{{if eq .Security "tls"}} selected{{end}}>TLS, usually port 465</option>
+      <option value="none"{{if eq .Security "none"}} selected{{end}}>None</option>
+    </select></label>
+  <label>Port <input name="port" type="number" min="1" max="65535" value="{{.Port}}"></label>
+  <label>Username <small>Empty if the server needs none.</small> <input name="username" value="{{.Username}}" autocomplete="off"></label>
+  <label>Password <input name="password" type="password" autocomplete="new-password"{{if .HasPassword}} placeholder="Unchanged"{{end}}></label>
+  <h2>Nightmail</h2>
+  <label>Address <small>Only another one for your own installation.</small> <input name="url" type="url" value="{{.URL}}" autocomplete="off"></label>
+  <label>API key <small>One that can only send is enough. The domain of the sender has to be verified there.</small>
+    <input name="key" type="password" autocomplete="new-password"{{if .HasKey}} placeholder="Unchanged"{{end}}></label>
+  <div class="actions"><button class="main">Save</button></div>
+</form>
+<h2>Test</h2>
+<form method="post" action="/admin/mail/test">
+  <label>Send a mail to <small>With what is saved, also while mails are off.</small> <input name="to" type="email" required autocomplete="email"></label>
+  <button>Send test</button>
+</form>
 <p><a href="/account">Your account</a></p>
 {{end}}

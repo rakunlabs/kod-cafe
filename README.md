@@ -54,6 +54,22 @@ If `kod-server` has another address than `external_url`, put that into `relays`,
 
 Administrators manage users at `/api/admin/users/ui/`.
 
+## Mail
+
+Administrators set up mail at `/admin/mail`, with an SMTP server or [Nightmail](https://nightmail.dev), also your own installation of it. The page can send a test. Set this up before you let everybody sign up with `signup: true`.
+
+With mail turned on:
+
+- Who signs up gets a link first, and chooses a username and a password there. So each new account has an address that works.
+- `Forgot your password?` on the sign-in page sends the username and a link. A new password ends all sessions, also those of kod.
+- People change their address at `/account`, with their password and a link to the new one.
+
+An address belongs to one account. Without mail, people sign up on the sign-in page without an address, and an administrator has to set a new password for those who forget theirs.
+
+From one internet address, 30 accounts an hour are possible, and one mail address gets at most 5 mails an hour. This is counted in memory, so it starts again with the server. The web server in front has to send `X-Forwarded-For`, as Caddy does. Otherwise everybody counts as one.
+
+The password of the SMTP server and the key of Nightmail are encrypted like the client secrets below, so enter them again after changing `ticket_key`.
+
 ## Open rooms
 
 Administrators see at `/admin/rooms` which rooms are open, whose they are and how much goes through them. They can close a room or remove somebody for an hour. For that, start `kod-server` with a key:
@@ -90,6 +106,8 @@ The client secrets are encrypted in the database with a key made from `ticket_ke
 | `internal/rooms` | Who may enter a room |
 | `internal/ticket` | Signs tickets |
 | `internal/relays` | Shows and ends what is open at `kod-server` |
+| `internal/mail` | Sends mails |
+| `internal/limit` | Counts, so that nobody does too much |
 | `internal/providers` | Signing in with Google, GitHub and others |
 | `internal/seal` | Encrypts secrets and cookies |
 | `internal/server` | Web pages and the API for kod |

@@ -254,7 +254,7 @@ func New(ctx context.Context, cfg Config, stores Stores, opts ...Option) (*Kit, 
 			// oauthserver applies it in Mount, which runs after Init, so
 			// the session exists by then.
 			oc.Authenticate = func(next http.Handler) http.Handler {
-				return k.Auth.Session().Require()(svc.Fresh(true)(next))
+				return k.Auth.Session().Require()(svc.FreshOr(true, k.toLogin)(next))
 			}
 		}
 
@@ -352,7 +352,12 @@ func (k *Kit) API() []func(http.Handler) http.Handler {
 
 // Browser is the middleware chain for pages a person navigates to.
 func (k *Kit) Browser() []func(http.Handler) http.Handler {
-	return []func(http.Handler) http.Handler{k.Require()}
+	return []func(http.Handler) http.Handler{k.Auth.Require(), k.Users.FreshOr(true, k.toLogin)}
+}
+
+// toLogin is for a browser whose session is over.
+func (k *Kit) toLogin(w http.ResponseWriter, r *http.Request) {
+	k.Auth.Session().RedirectToLogin(w, r, true, true)
 }
 
 // RequirePermission guards a route by a permission granted through roles.

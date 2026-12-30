@@ -25,6 +25,14 @@ import (
 // identities (SSO, an API key, an external bearer token) pass through
 // unchanged when passthrough is true and are refused otherwise.
 func (s *Service) Fresh(passthrough bool) func(http.Handler) http.Handler {
+	return s.FreshOr(passthrough, func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "the account is disabled or gone")
+	})
+}
+
+// FreshOr is Fresh with another answer for a user who is gone, disabled or
+// signed out everywhere.
+func (s *Service) FreshOr(passthrough bool, gone http.HandlerFunc) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id := identity.FromContext(r.Context())
@@ -47,7 +55,7 @@ func (s *Service) Fresh(passthrough bool) func(http.Handler) http.Handler {
 
 				return
 			case errors.Is(err, ErrNotFound):
-				writeError(w, http.StatusUnauthorized, "unauthorized", "the account is disabled or gone")
+				gone(w, r)
 
 				return
 			case err != nil:
@@ -203,7 +211,7 @@ type Mux interface {
 // e.g. "/api/v1/account". mw must authenticate (Auth.Require, Fresh).
 //
 //	GET  {prefix}           the current user and permissions
-//	PUT  {prefix}           change name and email
+//	PUT  {prefix}           change the name
 //	POST {prefix}/password  change password {current, password}
 //
 // Requests authenticated with an OAuth or personal token are refused
@@ -293,14 +301,13 @@ func (s *Service) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var in struct {
-		Name  *string `json:"name"`
-		Email *string `json:"email"`
+		Name *string `json:"name"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
 
-	updated, err := s.Update(r.Context(), u.ID, UpdateRequest{Name: in.Name, Email: in.Email})
+	updated, err := s.Update(r.Context(), u.ID, UpdateRequest{Name: in.Name})
 	if err != nil {
 		writeStoreError(w, err)
 
@@ -423,6 +430,8 @@ func writeStoreError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not_found", "no such user")
 	case errors.Is(err, ErrExists):
 		writeError(w, http.StatusConflict, "exists", "username already taken")
+	case errors.Is(err, ErrEmailTaken):
+		writeError(w, http.StatusConflict, "email_taken", "another user has this email")
 	case errors.Is(err, ErrForbidden):
 		writeError(w, http.StatusForbidden, "forbidden", strings.TrimPrefix(err.Error(), ErrForbidden.Error()+": "))
 	case errors.Is(err, ErrLastAdmin):

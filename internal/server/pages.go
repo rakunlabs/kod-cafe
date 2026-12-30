@@ -21,9 +21,12 @@ import (
 
 	authkit "github.com/rakunlabs/kod-cafe/internal/auth"
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
+	"github.com/rakunlabs/kod-cafe/internal/limit"
+	"github.com/rakunlabs/kod-cafe/internal/mail"
 	"github.com/rakunlabs/kod-cafe/internal/providers"
 	"github.com/rakunlabs/kod-cafe/internal/relays"
 	"github.com/rakunlabs/kod-cafe/internal/seal"
+	"github.com/rakunlabs/kod-cafe/internal/store"
 )
 
 const (
@@ -73,6 +76,12 @@ type pages struct {
 	box       *seal.Box
 	providers *providers.Service
 	relays    *relays.Relays
+	mail      *mail.Service
+	limit     *limit.Limiter
+	users     *store.Store
+	// external is the address of this server, and name what mails call it.
+	external, name string
+	signup         bool
 }
 
 var _ providers.Flow = (*pages)(nil)
@@ -94,6 +103,8 @@ func (p *pages) mount(mux *ada.Server) {
 	mux.HandleWithMethod(http.MethodPost, providersPath+"/{name}", p.setProvider, admin...)
 	mux.HandleWithMethod(http.MethodPost, providersPath+"/{name}/delete", p.deleteProvider, admin...)
 
+	p.mountMail(mux, user, []func(http.Handler) http.Handler{own})
+
 	watch := append(p.kit.Browser(), users.SessionOnly(), own, p.kit.RequirePermission(permRooms))
 	mux.HandleWithMethod(http.MethodGet, roomsPath, p.rooms, watch...)
 	mux.HandleWithMethod(http.MethodPost, roomsPath+"/close", p.closeRoom, watch...)
@@ -114,6 +125,8 @@ func render(w http.ResponseWriter, status int, name string, data any) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Security-Policy", pagePolicy)
 	h.Set("X-Content-Type-Options", "nosniff")
+	// Some addresses have a secret in them.
+	h.Set("Referrer-Policy", "same-origin")
 	w.WriteHeader(status)
 	_, _ = page.WriteTo(w)
 }
@@ -132,12 +145,15 @@ func cookieOptions() cookie.Options {
 	return cookie.Options{MaxAge: int(cookieTTL.Seconds())}.WithDefaults()
 }
 
+// lasting is what is sealed.
+type lasting struct {
+	Until int64 `json:"until"`
+	What  any   `json:"what"`
+}
+
 // keep puts something into a cookie that nobody can read or change.
 func (p *pages) keep(w http.ResponseWriter, r *http.Request, name string, what any) {
-	text, err := json.Marshal(struct {
-		Until int64 `json:"until"`
-		What  any   `json:"what"`
-	}{time.Now().Add(cookieTTL).Unix(), what})
+	text, err := json.Marshal(lasting{time.Now().Add(cookieTTL).Unix(), what})
 	if err != nil {
 		slog.ErrorContext(r.Context(), "encode cookie", "name", name, "error", err)
 
@@ -154,15 +170,17 @@ func (p *pages) kept(r *http.Request, name string, into any) bool {
 		return false
 	}
 
-	text, err := p.box.Open(name, found.Value)
+	return p.read(name, found.Value, into)
+}
+
+// read opens what was sealed for this purpose and still holds.
+func (p *pages) read(purpose, sealed string, into any) bool {
+	text, err := p.box.Open(purpose, sealed)
 	if err != nil {
 		return false
 	}
 
-	kept := struct {
-		Until int64 `json:"until"`
-		What  any   `json:"what"`
-	}{What: into}
+	kept := lasting{What: into}
 
 	return json.Unmarshal(text, &kept) == nil && time.Now().Unix() < kept.Until
 }
@@ -306,6 +324,12 @@ func (p *pages) signUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !p.mayMakeAccount(r) {
+		p.Fail(w, http.StatusTooManyRequests, tooMany)
+
+		return
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	username := strings.TrimSpace(r.PostFormValue("username"))
 
@@ -318,6 +342,9 @@ func (p *pages) signUp(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, users.ErrInvalid):
 		view.Error = "A name has 2 to 64 of the letters a to z, digits and . _ -"
 		render(w, http.StatusBadRequest, "welcome", view)
+	case errors.Is(err, users.ErrEmailTaken):
+		p.Fail(w, http.StatusConflict, "You have an account with the address "+who.Claims.Email+
+			" already. Sign in to it, and connect the two on the page of your account.")
 	case errors.Is(err, providers.ErrTaken):
 		forget(w, r, cookieNew)
 		p.Fail(w, http.StatusConflict, "You have an account already. Sign in again.")
@@ -354,6 +381,7 @@ type accountView struct {
 	User        *users.User
 	Connections []providers.Connection
 	Admin       bool
+	Mail        bool
 	Error       string
 }
 
@@ -380,6 +408,7 @@ func (p *pages) showAccount(w http.ResponseWriter, r *http.Request, status int, 
 		User:        user,
 		Connections: connections,
 		Admin:       p.kit.Users.Can(identity.FromContext(r.Context()), permProviders),
+		Mail:        p.mail.Enabled(),
 		Error:       message,
 	})
 }

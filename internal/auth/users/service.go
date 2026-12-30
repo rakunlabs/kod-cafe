@@ -41,6 +41,10 @@ type Config struct {
 	// default. FirstUserSignup is the bootstrap alternative.
 	Signup bool `cfg:"signup"`
 
+	// SignupElsewhere says that people sign up on another page now, such as
+	// one that checks their email. The first user still signs up here.
+	SignupElsewhere func() bool `cfg:"-" json:"-"`
+
 	// FirstUserSignup opens signup only while there are no users, and makes
 	// that first user an administrator. On by default unless Bootstrap is
 	// set; set DisableFirstUserSignup to turn it off.
@@ -209,7 +213,9 @@ func (s *Service) NoUsers(ctx context.Context) bool {
 
 // SignupOpen reports whether the login page should offer signup now.
 func (s *Service) SignupOpen(ctx context.Context) bool {
-	return s.cfg.Signup || (s.firstUserSignup() && s.NoUsers(ctx))
+	here := s.cfg.Signup && (s.cfg.SignupElsewhere == nil || !s.cfg.SignupElsewhere())
+
+	return here || (s.firstUserSignup() && s.NoUsers(ctx))
 }
 
 // ////////////////////////////////////////////////////////////////////////////
@@ -295,7 +301,7 @@ func (s *Service) Identity(u *User) *identity.Identity {
 }
 
 // Current re-reads the user behind id. It returns ErrNotFound when the user
-// is gone or disabled.
+// is gone or disabled, or was signed out everywhere since.
 func (s *Service) Current(ctx context.Context, id *identity.Identity) (*User, error) {
 	if id == nil || id.Subject == "" {
 		return nil, ErrNotFound
@@ -305,7 +311,7 @@ func (s *Service) Current(ctx context.Context, id *identity.Identity) (*User, er
 	if err != nil {
 		return nil, err
 	}
-	if u.Disabled {
+	if u.Disabled || id.IssuedAt.Before(u.SignedOutAt) {
 		return nil, ErrNotFound
 	}
 
@@ -532,6 +538,8 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Us
 				return nil, err
 			}
 		}
+		// Whoever knew the old one is out.
+		u.SignedOutAt = s.cfg.Now()
 	}
 
 	if wasAdmin && !s.activeAdmin(u) {

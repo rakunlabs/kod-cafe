@@ -28,6 +28,8 @@ var (
 	ErrNotFound = errors.New("users: not found")
 	// ErrExists is returned by a Store when the username is taken.
 	ErrExists = errors.New("users: username already exists")
+	// ErrEmailTaken is returned by a Store when another user has the email.
+	ErrEmailTaken = errors.New("users: email belongs to another user")
 	// ErrInvalid wraps validation failures; the message is safe to show.
 	ErrInvalid = errors.New("users: invalid")
 	// ErrLastAdmin refuses a change that would leave no enabled user able
@@ -54,6 +56,8 @@ type User struct {
 	Attributes map[string]any `json:"attributes,omitempty"`
 	CreatedAt  time.Time      `json:"created_at"`
 	UpdatedAt  time.Time      `json:"updated_at"`
+	// SignedOutAt ends all sessions and tokens from before it.
+	SignedOutAt time.Time `json:"-"`
 }
 
 // HasPassword reports whether the user can sign in with a password.
@@ -105,7 +109,8 @@ func Grants(pattern, perm string) bool {
 }
 
 // Store persists users. Lookups of unknown users return ErrNotFound;
-// CreateUser and UpdateUser return ErrExists for a taken username.
+// CreateUser and UpdateUser return ErrExists for a taken username, and
+// ErrEmailTaken for a taken email.
 type Store interface {
 	CreateUser(ctx context.Context, u *User) error
 	GetUser(ctx context.Context, id string) (*User, error)

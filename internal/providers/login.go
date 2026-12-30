@@ -16,6 +16,8 @@ import (
 	"github.com/rakunlabs/ada/middleware/auth/identity"
 	"github.com/rakunlabs/ada/middleware/auth/strategy"
 	"github.com/rakunlabs/ada/middleware/auth/strategy/oauth2"
+
+	"github.com/rakunlabs/kod-cafe/internal/limit"
 )
 
 const (
@@ -219,9 +221,7 @@ func (s *Service) connect(ctx context.Context, p Provider) (*oauth2.Strategy, er
 		CallbackBasePath: strings.TrimRight(s.external.Path, "/") + "/login/callback",
 		// Only for counting who is on the way: a web server is in front, and
 		// everybody would have its address.
-		TrustedProxies: []string{
-			"127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7",
-		},
+		TrustedProxies:          limit.Proxies(),
 		FlowMaxPendingPerSource: maxPending,
 	})
 	if err != nil {
