@@ -1,0 +1,172 @@
+// Package server has the web pages, the sign-in and the API for kod.
+package server
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/rakunlabs/ada"
+	"github.com/rakunlabs/ada/middleware/auth"
+	"github.com/rakunlabs/ada/middleware/auth/authz"
+	"github.com/rakunlabs/ada/middleware/auth/oauthserver"
+	mlog "github.com/rakunlabs/ada/middleware/log"
+	mrecover "github.com/rakunlabs/ada/middleware/recover"
+
+	authkit "github.com/rakunlabs/kod-cafe/internal/auth"
+	"github.com/rakunlabs/kod-cafe/internal/auth/users"
+	"github.com/rakunlabs/kod-cafe/internal/config"
+	"github.com/rakunlabs/kod-cafe/internal/rooms"
+	"github.com/rakunlabs/kod-cafe/internal/store"
+	"github.com/rakunlabs/kod-cafe/internal/ticket"
+)
+
+const (
+	// apiPath, scope and clientID are in the protocol, so they stay.
+	apiPath  = "/api/kod/v1"
+	scope    = "kod"
+	clientID = "kod"
+
+	// refreshTTL is how long kod stays signed in.
+	refreshTTL = 180 * 24 * time.Hour
+)
+
+//go:embed index.html
+var index []byte
+
+// Server is the whole application.
+type Server struct {
+	kit  *authkit.Kit
+	mux  *ada.Server
+	addr string
+}
+
+// New wires everything together.
+func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticket.Signer) (*Server, error) {
+	external := strings.TrimRight(cfg.ExternalURL, "/")
+
+	kit, err := authkit.New(ctx, authkit.Config{
+		ExternalURL: external,
+		Login:       auth.Config{UI: auth.UIConfig{Title: "kod"}},
+		Users: users.Config{
+			Signup:    cfg.Signup,
+			Bootstrap: cfg.Admin,
+		},
+		OAuth: authkit.OAuth{
+			Enabled:      true,
+			ResourcePath: apiPath,
+			Scopes:       []string{scope},
+			Server: oauthserver.Config{
+				ServiceName:         "kod",
+				DisableRegistration: true,
+				RefreshTTL:          refreshTTL,
+				Resources:           []string{external + apiPath},
+			},
+		},
+	}, authkit.Stores{Users: st, OAuth: st})
+	if err != nil {
+		return nil, fmt.Errorf("auth; %w", err)
+	}
+
+	if err := addClient(ctx, st); err != nil {
+		_ = kit.Close()
+
+		return nil, err
+	}
+
+	relays := cfg.Relays
+	if len(relays) == 0 {
+		relays = []string{external}
+	}
+
+	mux := ada.New()
+	mux.Use(mrecover.Middleware(), mlog.Middleware())
+
+	mux.GET("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := st.Ping(r.Context()); err != nil {
+			http.Error(w, "the database does not answer", http.StatusServiceUnavailable)
+
+			return
+		}
+
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	mux.GET("/", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+		_, _ = w.Write(index)
+	})
+
+	kit.Mount(mux)
+
+	// Only tokens have the scope, so a web page can't use the session of a
+	// browser here.
+	guard := append(kit.API(), authz.RequireScope(scope))
+	newAPI(rooms.New(st, finder{kit.Users}, signer, external, relays)).mount(mux, guard)
+
+	return &Server{kit: kit, mux: mux, addr: cfg.Server.Host + ":" + cfg.Server.Port}, nil
+}
+
+// ServeHTTP answers one request.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+
+// Start listens until ctx ends.
+func (s *Server) Start(ctx context.Context) error { return s.mux.StartWithContext(ctx, s.addr) }
+
+// Close releases what New has made.
+func (s *Server) Close() error { return s.kit.Close() }
+
+// addClient makes the one OAuth client that there is. kod has no secret, as
+// everybody could read it in the program.
+func addClient(ctx context.Context, st *store.Store) error {
+	_, err := st.GetClient(ctx, clientID)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, oauthserver.ErrNotFound) {
+		return fmt.Errorf("find client; %w", err)
+	}
+
+	err = st.CreateClient(ctx, &oauthserver.Client{
+		ID:   clientID,
+		Name: "kod",
+		// Any port is fine on the same computer.
+		RedirectURIs:            []string{"http://127.0.0.1/callback"},
+		GrantTypes:              []string{oauthserver.GrantCode, oauthserver.GrantRefresh},
+		TokenEndpointAuthMethod: oauthserver.AuthMethodNone,
+		CreatedAt:               time.Now(),
+	})
+	if err != nil {
+		return fmt.Errorf("create client; %w", err)
+	}
+
+	return nil
+}
+
+// finder shows accounts to the rooms.
+type finder struct {
+	users *users.Service
+}
+
+func (f finder) ByUsername(ctx context.Context, username string) (*rooms.User, error) {
+	return shown(f.users.Store().GetUserByUsername(ctx, username))
+}
+
+func (f finder) ByID(ctx context.Context, id string) (*rooms.User, error) {
+	return shown(f.users.Store().GetUser(ctx, id))
+}
+
+func shown(u *users.User, err error) (*rooms.User, error) {
+	if errors.Is(err, users.ErrNotFound) {
+		return nil, rooms.ErrNoUser
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find user; %w", err)
+	}
+
+	return &rooms.User{ID: u.ID, Username: u.Username, Name: u.Name}, nil
+}

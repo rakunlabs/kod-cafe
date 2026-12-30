@@ -1,0 +1,7 @@
+/dist/
+/kod-cafe
+*.db
+*.db-shm
+*.db-wal
+/kod-cafe.yaml
+.env*
