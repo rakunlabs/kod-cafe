@@ -1,0 +1,129 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>{{.}} · kod.cafe</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d9d9d9, #3a3a3a); --soft: light-dark(#666, #a5a5a5); --link: light-dark(#2563eb, #7aa7ff); --bad: light-dark(#b42318, #ff9a8f); }
+  * { box-sizing: border-box; }
+  body { background: light-dark(#fafafa, #181818); color: light-dark(#1c1c1c, #ededed); font: 16px/1.6 system-ui, sans-serif; margin: 10vh auto; max-width: 38rem; padding: 0 1.5rem; }
+  h1 { font-size: 1.5rem; }
+  h2 { font-size: 1.1rem; margin-top: 2.5rem; }
+  a { color: var(--link); }
+  small, .soft { color: var(--soft); }
+  .bad { color: var(--bad); }
+  code { overflow-wrap: anywhere; }
+  ul.rows { list-style: none; padding: 0; }
+  ul.rows > li { align-items: center; border-top: 1px solid var(--line); display: flex; gap: 1rem; justify-content: space-between; padding: .6rem 0; }
+  li small { display: block; }
+  button, input, select { font: inherit; }
+  button { background: transparent; border: 1px solid var(--line); border-radius: 6px; color: inherit; cursor: pointer; padding: .3rem .9rem; }
+  button.main { background: light-dark(#2563eb, #3b6fe0); border-color: transparent; color: #fff; }
+  label { display: block; margin: .8rem 0; }
+  input:not([type=checkbox]), select { background: light-dark(#fff, #222); border: 1px solid var(--line); border-radius: 6px; color: inherit; display: block; padding: .4rem .6rem; width: 100%; }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+  details { border-top: 1px solid var(--line); padding: .6rem 0; }
+  summary { cursor: pointer; }
+  .actions { display: flex; gap: .6rem; margin: 1.2rem 0; }
+</style>{{end}}
+
+{{define "message"}}{{template "head" "Sign in"}}
+<h1>Sign in</h1>
+<p role="alert">{{.}}</p>
+<p><a href="/login/">Back to the sign-in page</a></p>
+{{end}}
+
+{{define "leave"}}{{template "head" "Signed in"}}
+<h1>You are signed in</h1>
+<p><a href="{{.}}">Continue</a></p>
+<script>{{script}}</script>
+{{end}}
+
+{{define "welcome"}}{{template "head" "New account"}}
+<h1>Choose a username</h1>
+<p>You are signed in as {{.Label}}, and this makes a new account for you here. The username is what others see in a room, and you can't change it later.</p>
+<form method="post" action="/welcome">
+  <label>Username
+    <input name="username" value="{{.Username}}" required minlength="2" maxlength="64" autocomplete="username" autofocus>
+  </label>
+  {{with .Error}}<p class="bad" role="alert">{{.}}</p>{{end}}
+  <button class="main">Create account</button>
+</form>
+<p class="soft">Do you have an account here already? Then <a href="/login/?redirect_path=/account">sign in to it</a> and connect {{.Label}} there.</p>
+{{end}}
+
+{{define "account"}}{{template "head" "Your account"}}
+<h1>{{.User.Username}}</h1>
+{{with .User.Email}}<p class="soft">{{.}}</p>{{end}}
+{{with .Error}}<p class="bad" role="alert">{{.}}</p>{{end}}
+{{if .Connections}}
+<h2>Ways to sign in</h2>
+<ul class="rows">
+  {{if .User.HasPassword}}<li>Password</li>{{end}}
+  {{range .Connections}}
+  <li>
+    <span>{{.Label}}{{if .Connected}}<small>{{.Account}}</small>{{end}}</span>
+    {{if .Connected}}
+    <form method="post" action="/account/disconnect/{{.Name}}"><button aria-label="Disconnect {{.Label}}">Disconnect</button></form>
+    {{else}}
+    <form method="post" action="/account/connect/{{.Name}}"><button aria-label="Connect {{.Label}}">Connect</button></form>
+    {{end}}
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{if .Admin}}
+<h2>Administration</h2>
+<p><a href="/api/admin/users/ui/">Users</a> · <a href="/admin/providers">Sign-in providers</a></p>
+{{end}}
+{{end}}
+
+{{define "fields"}}
+  <label>Client ID <input name="client_id" value="{{.ClientID}}" required autocomplete="off"></label>
+  <label>Client secret <input name="secret" type="password" autocomplete="new-password"{{if .Name}} placeholder="Unchanged"{{else}} required{{end}}></label>
+  <label>Email domains <small>Only these may sign in, such as example.com. Empty for all.</small>
+    <input name="domains" value="{{join .Domains}}" autocomplete="off"></label>
+  <label><input type="checkbox" name="signup"{{if .Signup}} checked{{end}}> People without an account can make one</label>
+  <label><input type="checkbox" name="enabled"{{if .Enabled}} checked{{end}}> Show it on the sign-in page</label>
+  <label><input type="checkbox" name="secret_in_body"{{if .SecretInBody}} checked{{end}}> Send the secret in the body <small>For providers that refuse it otherwise. GitHub always gets it this way.</small></label>
+{{end}}
+
+{{define "providers"}}{{template "head" "Sign-in providers"}}
+<h1>Sign-in providers</h1>
+<p>People can sign in with accounts that they have somewhere else.</p>
+{{with .Error}}<p class="bad" role="alert">{{.}}</p>{{end}}
+{{range .List}}
+<details>
+  <summary>{{.Label}} <small>{{.Issuer}}{{if not .Enabled}} · off{{end}}</small></summary>
+  <p><small>Callback address:</small> <code>{{.Callback}}</code></p>
+  <form method="post" action="/admin/providers/{{.Name}}">
+    <label>Label <input name="label" value="{{.Label}}" required autocomplete="off"></label>
+    {{template "fields" .Provider}}
+    <div class="actions"><button class="main">Save</button></div>
+  </form>
+  <details>
+    <summary>Delete</summary>
+    <p>Who has connected {{.Label}} can't sign in with it any more, also if you add it again.</p>
+    <form method="post" action="/admin/providers/{{.Name}}/delete"><button>Delete {{.Label}}</button></form>
+  </details>
+</details>
+{{end}}
+<h2>Add a provider</h2>
+<p>Make an OAuth client at the provider first. It asks for the callback address, which is <code>{{.Callback}}</code> with the name from below.</p>
+<form method="post" action="/admin/providers">
+  <label>Provider
+    <select name="kind">
+      <option value="google">Google</option>
+      <option value="github">GitHub</option>
+      <option value="oidc">Another one with OpenID Connect</option>
+    </select></label>
+  <label>Name <small>Small letters, digits and -. It can't change later.</small>
+    <input name="name" required pattern="[a-z0-9][a-z0-9\-]{0,31}" autocomplete="off"></label>
+  <label>Label <small>For the button. Empty for the usual one.</small> <input name="label" autocomplete="off"></label>
+  <label>Address <small>Not for Google. For GitHub only with your own server. Such as https://id.example.com/realms/main.</small>
+    <input name="issuer" type="url" autocomplete="off"></label>
+  {{template "fields" .New}}
+  <button class="main">Add</button>
+</form>
+<p><a href="/account">Your account</a></p>
+{{end}}

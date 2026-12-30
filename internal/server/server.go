@@ -20,7 +20,9 @@ import (
 	authkit "github.com/rakunlabs/kod-cafe/internal/auth"
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
 	"github.com/rakunlabs/kod-cafe/internal/config"
+	"github.com/rakunlabs/kod-cafe/internal/providers"
 	"github.com/rakunlabs/kod-cafe/internal/rooms"
+	"github.com/rakunlabs/kod-cafe/internal/seal"
 	"github.com/rakunlabs/kod-cafe/internal/store"
 	"github.com/rakunlabs/kod-cafe/internal/ticket"
 )
@@ -40,9 +42,10 @@ var index []byte
 
 // Server is the whole application.
 type Server struct {
-	kit  *authkit.Kit
-	mux  *ada.Server
-	addr string
+	kit       *authkit.Kit
+	providers *providers.Service
+	mux       *ada.Server
+	addr      string
 }
 
 // New wires everything together.
@@ -78,6 +81,21 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 		return nil, err
 	}
 
+	box, err := seal.New(cfg.TicketKey)
+	if err != nil {
+		_ = kit.Close()
+
+		return nil, fmt.Errorf("encryption; %w", err)
+	}
+
+	web := &pages{kit: kit, box: box}
+	web.providers, err = providers.New(ctx, st, kit.Users, box, kit.Auth.Registry(), external, web)
+	if err != nil {
+		_ = kit.Close()
+
+		return nil, fmt.Errorf("providers; %w", err)
+	}
+
 	relays := cfg.Relays
 	if len(relays) == 0 {
 		relays = []string{external}
@@ -102,13 +120,14 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 	})
 
 	kit.Mount(mux)
+	web.mount(mux)
 
 	// Only tokens have the scope, so a web page can't use the session of a
 	// browser here.
 	guard := append(kit.API(), authz.RequireScope(scope))
 	newAPI(rooms.New(st, finder{kit.Users}, signer, external, relays)).mount(mux, guard)
 
-	return &Server{kit: kit, mux: mux, addr: cfg.Server.Host + ":" + cfg.Server.Port}, nil
+	return &Server{kit: kit, providers: web.providers, mux: mux, addr: cfg.Server.Host + ":" + cfg.Server.Port}, nil
 }
 
 // ServeHTTP answers one request.

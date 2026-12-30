@@ -70,6 +70,7 @@ func start(t *testing.T) *app {
 	a.url = ts.URL
 
 	a.srv, err = New(t.Context(), &config.Config{
+		TicketKey:   key,
 		ExternalURL: ts.URL,
 		Relays:      []string{relay + "/"},
 		Signup:      true,

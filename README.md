@@ -54,6 +54,14 @@ If `kod-server` has another address than `external_url`, put that into `relays`,
 
 Administrators manage users at `/api/admin/users/ui/`.
 
+## Sign in with Google, GitHub and others
+
+Administrators add providers at `/admin/providers`: Google, GitHub, or any other one with OpenID Connect, such as Keycloak. Make an OAuth client there first, with the callback address `https://kod.cafe/login/callback/NAME`, where `NAME` is the name that you give the provider here.
+
+For each provider you choose whether people without an account can make one, which is separate from `signup`, and which email domains may sign in. Newcomers choose a username. Who has an account already signs in to it and connects the provider at `/account`. Accounts are never connected by themselves because the email address is the same.
+
+The client secrets are encrypted in the database with a key made from `ticket_key`. With a new `ticket_key`, enter them again.
+
 ## Develop
 
 `make test` runs the tests with SQLite. For PostgreSQL, set `KOD_CAFE_TEST_POSTGRES` to the address of a database that may be emptied.
@@ -62,6 +70,8 @@ Administrators manage users at `/api/admin/users/ui/`.
 |---|---|
 | `internal/rooms` | Who may enter a room |
 | `internal/ticket` | Signs tickets |
+| `internal/providers` | Signing in with Google, GitHub and others |
+| `internal/seal` | Encrypts secrets and cookies |
 | `internal/server` | Web pages and the API for kod |
 | `internal/store` | The database |
 | `internal/auth`, `internal/store/auth` | Accounts and sign-in, from the [Auth Kit of ada](https://github.com/rakunlabs/ada/tree/main/_examples/authkit) |
