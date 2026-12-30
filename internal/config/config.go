@@ -12,6 +12,7 @@ import (
 	"github.com/rakunlabs/logi"
 
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
+	"github.com/rakunlabs/kod-cafe/internal/relays"
 	"github.com/rakunlabs/kod-cafe/internal/store"
 )
 
@@ -32,6 +33,10 @@ type Config struct {
 	// Relays are the addresses of the kod-servers that take the tickets.
 	// Without any, it is the one at ExternalURL.
 	Relays []string `cfg:"relays"`
+
+	// RelayAdmin are the kod-servers whose rooms administrators can see and
+	// close here.
+	RelayAdmin []relays.Config `cfg:"relay_admin"`
 
 	// Signup lets everybody make an account.
 	Signup bool `cfg:"signup"`

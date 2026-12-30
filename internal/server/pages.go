@@ -22,6 +22,7 @@ import (
 	authkit "github.com/rakunlabs/kod-cafe/internal/auth"
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
 	"github.com/rakunlabs/kod-cafe/internal/providers"
+	"github.com/rakunlabs/kod-cafe/internal/relays"
 	"github.com/rakunlabs/kod-cafe/internal/seal"
 )
 
@@ -53,6 +54,8 @@ var pagesHTML string
 var (
 	pageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 		"script": func() template.JS { return leaveScript },
+		"since":  since,
+		"size":   size,
 		"join":   func(list []string) string { return strings.Join(list, ", ") },
 	}).Parse(pagesHTML))
 
@@ -69,6 +72,7 @@ type pages struct {
 	kit       *authkit.Kit
 	box       *seal.Box
 	providers *providers.Service
+	relays    *relays.Relays
 }
 
 var _ providers.Flow = (*pages)(nil)
@@ -89,6 +93,11 @@ func (p *pages) mount(mux *ada.Server) {
 	mux.HandleWithMethod(http.MethodPost, providersPath, p.addProvider, admin...)
 	mux.HandleWithMethod(http.MethodPost, providersPath+"/{name}", p.setProvider, admin...)
 	mux.HandleWithMethod(http.MethodPost, providersPath+"/{name}/delete", p.deleteProvider, admin...)
+
+	watch := append(p.kit.Browser(), users.SessionOnly(), own, p.kit.RequirePermission(permRooms))
+	mux.HandleWithMethod(http.MethodGet, roomsPath, p.rooms, watch...)
+	mux.HandleWithMethod(http.MethodPost, roomsPath+"/close", p.closeRoom, watch...)
+	mux.HandleWithMethod(http.MethodPost, roomsPath+"/remove", p.removeGuest, watch...)
 }
 
 func render(w http.ResponseWriter, status int, name string, data any) {

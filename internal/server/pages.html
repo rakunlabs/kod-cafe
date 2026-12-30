@@ -74,7 +74,7 @@
 {{end}}
 {{if .Admin}}
 <h2>Administration</h2>
-<p><a href="/api/admin/users/ui/">Users</a> · <a href="/admin/providers">Sign-in providers</a></p>
+<p><a href="/api/admin/users/ui/">Users</a> · <a href="/admin/rooms">Open rooms</a> · <a href="/admin/providers">Sign-in providers</a></p>
 {{end}}
 {{end}}
 
@@ -125,5 +125,44 @@
   {{template "fields" .New}}
   <button class="main">Add</button>
 </form>
+<p><a href="/account">Your account</a></p>
+{{end}}
+
+{{define "rooms"}}{{template "head" "Open rooms"}}
+<h1>Open rooms</h1>
+<p>Nobody can see here what is in a room, or what the project is called. Closing a room and removing somebody hold for an hour. To keep somebody out for good, disable the account in <a href="/api/admin/users/ui/">Users</a>.</p>
+{{with .Error}}<p class="bad" role="alert">{{.}}</p>{{end}}
+{{range $relay := .Relays}}
+<h2>{{.URL}}</h2>
+{{if .Err}}<p class="bad">{{.Err}}</p>
+{{else}}
+<p class="soft">{{len .Rooms}} {{if eq (len .Rooms) 1}}room{{else}}rooms{{end}} · kod-server {{.Version}}</p>
+{{range $room := .Rooms}}
+<details>
+  <summary>{{with .Owner}}{{.Name}}{{else}}Without an account{{end}} <small>{{len .Guests}} {{if eq (len .Guests) 1}}guest{{else}}guests{{end}} · {{since .Since}} · {{size .Bytes}}</small></summary>
+  <p><small>Room:</small> <code>{{.ID}}</code></p>
+  <ul class="rows">
+    {{range .Guests}}
+    <li>
+      <span>{{with .Account}}{{.Name}}{{else}}Without an account{{end}}<small>{{since .Since}}</small></span>
+      {{with .Account}}
+      <form method="post" action="/admin/rooms/remove">
+        <input type="hidden" name="relay" value="{{$relay.URL}}"><input type="hidden" name="room" value="{{$room.ID}}"><input type="hidden" name="account" value="{{.ID}}">
+        <button aria-label="Remove {{.Name}}">Remove</button>
+      </form>
+      {{end}}
+    </li>
+    {{end}}
+  </ul>
+  <form method="post" action="/admin/rooms/close">
+    <input type="hidden" name="relay" value="{{$relay.URL}}"><input type="hidden" name="room" value="{{.ID}}">
+    <button>Close the room</button>
+  </form>
+</details>
+{{end}}
+{{end}}
+{{else}}
+<p>There is no relay in the settings. <code>relay_admin</code> needs the address of a <code>kod-server</code> and its admin key.</p>
+{{end}}
 <p><a href="/account">Your account</a></p>
 {{end}}

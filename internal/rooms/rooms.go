@@ -89,6 +89,9 @@ type Finder interface {
 	ByID(ctx context.Context, id string) (*User, error)
 }
 
+// Shut ends the connections of an account in a room.
+type Shut func(ctx context.Context, account, room string)
+
 // Service is what the API uses.
 type Service struct {
 	store  Store
@@ -96,12 +99,15 @@ type Service struct {
 	signer *ticket.Signer
 	issuer string
 	relays []string
+	shut   Shut
 	now    func() time.Time
 }
 
 // New returns a Service. issuer is the public address of this server, and
 // relays are those that tickets may be for.
-func New(store Store, users Finder, signer *ticket.Signer, issuer string, relays []string) *Service {
+func New(
+	store Store, users Finder, signer *ticket.Signer, issuer string, relays []string, shut Shut,
+) *Service {
 	clean := make([]string, 0, len(relays))
 	for _, relay := range relays {
 		clean = append(clean, strings.TrimRight(relay, "/"))
@@ -113,6 +119,7 @@ func New(store Store, users Finder, signer *ticket.Signer, issuer string, relays
 		signer: signer,
 		issuer: strings.TrimRight(issuer, "/"),
 		relays: clean,
+		shut:   shut,
 		now:    time.Now,
 	}
 }
@@ -232,7 +239,14 @@ func (s *Service) Change(ctx context.Context, me, id string, list List, who stri
 		return fmt.Errorf("%w people", ErrTooMany)
 	}
 
-	return s.store.Add(ctx, id, user.ID, list)
+	if err := s.store.Add(ctx, id, user.ID, list); err != nil {
+		return err
+	}
+	if list == ListBlocked {
+		s.shut(ctx, user.ID, id)
+	}
+
+	return nil
 }
 
 // Ticket signs a ticket if the account may have it.

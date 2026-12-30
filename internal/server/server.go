@@ -21,6 +21,7 @@ import (
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
 	"github.com/rakunlabs/kod-cafe/internal/config"
 	"github.com/rakunlabs/kod-cafe/internal/providers"
+	"github.com/rakunlabs/kod-cafe/internal/relays"
 	"github.com/rakunlabs/kod-cafe/internal/rooms"
 	"github.com/rakunlabs/kod-cafe/internal/seal"
 	"github.com/rakunlabs/kod-cafe/internal/store"
@@ -52,6 +53,11 @@ type Server struct {
 func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticket.Signer) (*Server, error) {
 	external := strings.TrimRight(cfg.ExternalURL, "/")
 
+	control, err := relays.New(cfg.RelayAdmin)
+	if err != nil {
+		return nil, err
+	}
+
 	kit, err := authkit.New(ctx, authkit.Config{
 		ExternalURL: external,
 		Login:       auth.Config{UI: auth.UIConfig{Title: "kod"}},
@@ -70,7 +76,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 				Resources:           []string{external + apiPath},
 			},
 		},
-	}, authkit.Stores{Users: st, OAuth: st})
+	}, authkit.Stores{Users: userStore{st, control}, OAuth: st})
 	if err != nil {
 		return nil, fmt.Errorf("auth; %w", err)
 	}
@@ -88,7 +94,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 		return nil, fmt.Errorf("encryption; %w", err)
 	}
 
-	web := &pages{kit: kit, box: box}
+	web := &pages{kit: kit, box: box, relays: control}
 	web.providers, err = providers.New(ctx, st, kit.Users, box, kit.Auth.Registry(), external, web)
 	if err != nil {
 		_ = kit.Close()
@@ -96,9 +102,9 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 		return nil, fmt.Errorf("providers; %w", err)
 	}
 
-	relays := cfg.Relays
-	if len(relays) == 0 {
-		relays = []string{external}
+	addresses := cfg.Relays
+	if len(addresses) == 0 {
+		addresses = []string{external}
 	}
 
 	mux := ada.New()
@@ -125,7 +131,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 	// Only tokens have the scope, so a web page can't use the session of a
 	// browser here.
 	guard := append(kit.API(), authz.RequireScope(scope))
-	newAPI(rooms.New(st, finder{kit.Users}, signer, external, relays)).mount(mux, guard)
+	newAPI(rooms.New(st, finder{kit.Users}, signer, external, addresses, control.Shut)).mount(mux, guard)
 
 	return &Server{kit: kit, providers: web.providers, mux: mux, addr: cfg.Server.Host + ":" + cfg.Server.Port}, nil
 }

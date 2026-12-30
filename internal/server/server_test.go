@@ -20,6 +20,7 @@ import (
 
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
 	"github.com/rakunlabs/kod-cafe/internal/config"
+	"github.com/rakunlabs/kod-cafe/internal/relays"
 	"github.com/rakunlabs/kod-cafe/internal/store"
 	"github.com/rakunlabs/kod-cafe/internal/ticket"
 )
@@ -39,7 +40,7 @@ type app struct {
 
 // start runs the whole server. KOD_CAFE_TEST_POSTGRES has the address of a
 // database to use in place of SQLite. Its schema "public" is emptied.
-func start(t *testing.T) *app {
+func start(t *testing.T, control ...relays.Config) *app {
 	t.Helper()
 
 	cfg := store.Config{SQLite: filepath.Join(t.TempDir(), "test.db")}
@@ -71,6 +72,7 @@ func start(t *testing.T) *app {
 
 	a.srv, err = New(t.Context(), &config.Config{
 		TicketKey:   key,
+		RelayAdmin:  control,
 		ExternalURL: ts.URL,
 		Relays:      []string{relay + "/"},
 		Signup:      true,

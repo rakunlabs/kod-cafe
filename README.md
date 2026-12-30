@@ -4,7 +4,7 @@ Accounts for the rooms of [kod](https://github.com/rakunlabs/kod), a code editor
 
 It signs people in, knows who may enter which room, and signs tickets for that. The messages of the rooms go through [`kod-server`](https://github.com/rakunlabs/kod#the-server), which checks the tickets. Neither of the two can read what is in a room: that key is in the part of an invitation after `#`, which nobody sends to a server.
 
-The two never talk to each other: kod gets a ticket here and shows it to `kod-server`. [How they work together](https://github.com/rakunlabs/kod/blob/main/docs/protocol.md#how-the-relay-and-the-accounts-work-together) has a picture of that and says what happens when one of them is down. The rest of that page is the exact protocol.
+The two don't need to talk to each other: kod gets a ticket here and shows it to `kod-server`. [How they work together](https://github.com/rakunlabs/kod/blob/main/docs/protocol.md#how-the-relay-and-the-accounts-work-together) has a picture of that and says what happens when one of them is down. The rest of that page is the exact protocol.
 
 ## Run it
 
@@ -54,6 +54,25 @@ If `kod-server` has another address than `external_url`, put that into `relays`,
 
 Administrators manage users at `/api/admin/users/ui/`.
 
+## Open rooms
+
+Administrators see at `/admin/rooms` which rooms are open, whose they are and how much goes through them. They can close a room or remove somebody for an hour. For that, start `kod-server` with a key:
+
+```sh
+openssl rand -base64 32 > admin.key
+kod-server --admin-key-file admin.key ...
+```
+
+and tell this server about it, in `kod-cafe.yaml`:
+
+```yaml
+relay_admin:
+  - url: http://127.0.0.1:4455   # from here, not from outside
+    key: ...                     # what is in admin.key
+```
+
+Then blocking somebody in a room, and disabling or deleting an account, also ends the connections at once. Without it, those last until they break.
+
 ## Sign in with Google, GitHub and others
 
 Administrators add providers at `/admin/providers`: Google, GitHub, or any other one with OpenID Connect, such as Keycloak. Make an OAuth client there first, with the callback address `https://kod.cafe/login/callback/NAME`, where `NAME` is the name that you give the provider here.
@@ -70,6 +89,7 @@ The client secrets are encrypted in the database with a key made from `ticket_ke
 |---|---|
 | `internal/rooms` | Who may enter a room |
 | `internal/ticket` | Signs tickets |
+| `internal/relays` | Shows and ends what is open at `kod-server` |
 | `internal/providers` | Signing in with Google, GitHub and others |
 | `internal/seal` | Encrypts secrets and cookies |
 | `internal/server` | Web pages and the API for kod |
