@@ -6,7 +6,26 @@ It signs people in, knows who may enter which room, and signs tickets for that. 
 
 The two don't need to talk to each other: kod gets a ticket here and shows it to `kod-server`. [How they work together](https://github.com/rakunlabs/kod/blob/main/docs/protocol.md#how-the-relay-and-the-accounts-work-together) has a picture of that and says what happens when one of them is down. The rest of that page is the exact protocol.
 
-## Run it
+## Run it with Docker
+
+`deploy` has all of it for one server: this program, `kod-server`, PostgreSQL, and [Turna](https://github.com/rakunlabs/turna), which gets the certificate. You need Docker with Compose 2.23.1 or newer, a domain that leads to the server, and the ports 80 and 443.
+
+```sh
+git clone https://github.com/rakunlabs/kod-cafe && cd kod-cafe/deploy
+./setup kod.cafe me@example.com
+docker compose up -d --build
+```
+
+`setup` writes new keys and passwords into `deploy/.env` and prints the password of `admin`. Keep a copy of that file: without it, nobody can read the secrets in the database. Then set up mail at `/admin/mail`, change `SIGNUP` to `true` in `.env`, and run `docker compose up -d` again.
+
+```sh
+git pull && docker compose build --pull --no-cache relay && docker compose up -d --build    # Update
+docker compose exec -T database pg_dump -U postgres postgres | gzip > kod-cafe.sql.gz       # Back up
+```
+
+After an update of `kod-server`, all rooms break for a moment, and kod connects again by itself.
+
+## Run it without Docker
 
 You need Go. Make a key first:
 
@@ -40,15 +59,7 @@ Then start both programs, with the public key for `kod-server`:
 kod-server --listen 127.0.0.1:4455 --accounts https://kod.cafe --key PUBLIC_KEY
 ```
 
-A web server with a certificate goes in front of them. With [Caddy](https://caddyserver.com):
-
-```
-kod.cafe {
-    @rooms path /r/* /.well-known/kod.json
-    reverse_proxy @rooms 127.0.0.1:4455
-    reverse_proxy 127.0.0.1:8080
-}
-```
+A web server with a certificate goes in front of them. `/r/*` and `/.well-known/kod.json` go to `kod-server`, and everything else to this program. [`deploy/compose.yaml`](deploy/compose.yaml) has the configuration of [Turna](https://github.com/rakunlabs/turna) for that at its end.
 
 If `kod-server` has another address than `external_url`, put that into `relays`, and give it to `kod-server` with `--address`.
 
@@ -66,7 +77,7 @@ With mail turned on:
 
 An address belongs to one account. Without mail, people sign up on the sign-in page without an address, and an administrator has to set a new password for those who forget theirs.
 
-From one internet address, 30 accounts an hour are possible, and one mail address gets at most 5 mails an hour. This is counted in memory, so it starts again with the server. The web server in front has to send `X-Forwarded-For`, as Caddy does. Otherwise everybody counts as one.
+From one internet address, 30 accounts an hour are possible, and one mail address gets at most 5 mails an hour. This is counted in memory, so it starts again with the server. The web server in front has to send `X-Forwarded-For`, and must not take one from outside. The configuration of Turna in `deploy` does that. Otherwise everybody counts as one.
 
 The password of the SMTP server and the key of Nightmail are encrypted like the client secrets below, so enter them again after changing `ticket_key`.
 

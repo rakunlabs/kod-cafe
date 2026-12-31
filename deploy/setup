@@ -1,0 +1,34 @@
+#!/bin/sh
+# Makes the file .env with new keys and passwords. Everything else is in compose.yaml.
+set -eu
+
+[ $# -eq 2 ] || { echo "Usage: $0 DOMAIN EMAIL, such as: $0 kod.cafe me@example.com" >&2; exit 1; }
+cd "$(dirname "$0")"
+[ ! -e .env ] || { echo "There is a .env already. With new keys, the secrets in the database can't be read any more." >&2; exit 1; }
+
+docker build -q -t kod-cafe .. >/dev/null
+keys="$(docker run --rm kod-cafe key)"
+random() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+password="$(random | cut -c1-24)"
+
+umask 077
+cat > .env.new <<EOF
+DOMAIN=$1
+# Let's Encrypt writes there if something is wrong with the certificate.
+ACME_EMAIL=$2
+# Set up mail at /admin/mail before you turn this on.
+SIGNUP=false
+
+# The first administrator. Only counts while there are no users.
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=$password
+
+TICKET_KEY=$(echo "$keys" | sed -n 2p)
+TICKET_PUBLIC_KEY=$(echo "$keys" | sed -n 5p)
+RELAY_ADMIN_KEY=$(random)
+POSTGRES_PASSWORD=$(random)
+EOF
+mv .env.new .env
+
+echo "Wrote $(pwd)/.env. Keep a copy of it in a safe place."
+echo "Sign in as admin with $password"
