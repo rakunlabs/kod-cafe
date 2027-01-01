@@ -6,6 +6,8 @@ services:
   turna:
     # Older ones since 0.13.2 can't get a certificate without a DNS provider.
     image: ghcr.io/rakunlabs/turna:v0.13.8
+    # Not where another Turna runs already, see the README.
+    profiles: [turna]
     restart: unless-stopped
     # So that it sees where people come from, also with IPv6.
     network_mode: host
@@ -17,10 +19,9 @@ services:
     depends_on: [cafe, relay]
 
   cafe:
-    build: ..
-    image: kod-cafe
+    image: ghcr.io/rakunlabs/kod-cafe:latest
     restart: unless-stopped
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["127.0.0.1:${CAFE_PORT:-8080}:8080"]
     environment:
       KOD_CAFE_EXTERNAL_URL: https://${DOMAIN:?run ./setup first}
       KOD_CAFE_TICKET_KEY: ${TICKET_KEY:?}
@@ -42,13 +43,10 @@ services:
         condition: service_healthy
 
   relay:
-    build:
-      context: ${KOD_SOURCE:-https://github.com/rakunlabs/kod.git#main}
-      dockerfile: crates/kod-server/Dockerfile
-    image: kod-server
+    image: ghcr.io/rakunlabs/kod-server:latest
     restart: unless-stopped
     init: true
-    ports: ["127.0.0.1:4455:4455"]
+    ports: ["127.0.0.1:${RELAY_PORT:-4455}:4455"]
     command:
       - --listen
       - 0.0.0.0:4455
@@ -135,12 +133,12 @@ configs:
               service:
                 loadbalancer:
                   servers:
-                    - url: http://127.0.0.1:4455
+                    - url: http://127.0.0.1:${RELAY_PORT:-4455}
             cafe:
               service:
                 loadbalancer:
                   servers:
-                    - url: http://127.0.0.1:8080
+                    - url: http://127.0.0.1:${CAFE_PORT:-8080}
           routers:
             web:
               entrypoints: [web]

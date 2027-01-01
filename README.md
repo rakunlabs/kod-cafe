@@ -13,15 +13,19 @@ The two don't need to talk to each other: kod gets a ticket here and shows it to
 ```sh
 git clone https://github.com/rakunlabs/kod-cafe && cd kod-cafe/deploy
 ./setup kod.cafe me@example.com
-docker compose up -d --build
+docker compose up -d
 ```
 
 `setup` writes new keys and passwords into `deploy/.env` and prints the password of `admin`. Keep a copy of that file: without it, nobody can read the secrets in the database. Then set up mail at `/admin/mail`, change `SIGNUP` to `true` in `.env`, and run `docker compose up -d` again.
 
 ```sh
-git pull && docker compose build --pull --no-cache relay && docker compose up -d --build    # Update
+docker compose pull && docker compose up -d                                             # Update
 docker compose exec -T database pg_dump -U postgres postgres | gzip > kod-cafe.sql.gz       # Back up
 ```
+
+If Turna runs on the server already, empty `COMPOSE_PROFILES` in `.env` before the first start, choose free ports there, and add the routers and middlewares from the end of `compose.yaml` to its configuration.
+
+A tag such as `v0.1.0` makes a release: GitHub builds the images `ghcr.io/rakunlabs/kod-cafe` and `ghcr.io/rakunlabs/kod-server`. The second one comes from the commit of kod in `.github/workflows/release.yml`, and is only built again when that changes.
 
 After an update of `kod-server`, all rooms break for a moment, and kod connects again by itself.
 

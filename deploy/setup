@@ -6,8 +6,7 @@ set -eu
 cd "$(dirname "$0")"
 [ ! -e .env ] || { echo "There is a .env already. With new keys, the secrets in the database can't be read any more." >&2; exit 1; }
 
-docker build -q -t kod-cafe .. >/dev/null
-keys="$(docker run --rm kod-cafe key)"
+keys="$(docker run --rm --pull always -q ghcr.io/rakunlabs/kod-cafe:latest key)"
 random() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 password="$(random | cut -c1-24)"
 
@@ -16,6 +15,12 @@ cat > .env.new <<EOF
 DOMAIN=$1
 # Let's Encrypt writes there if something is wrong with the certificate.
 ACME_EMAIL=$2
+# Empty if another web server has the certificate.
+COMPOSE_PROFILES=turna
+# Only for this computer.
+CAFE_PORT=8080
+RELAY_PORT=4455
+
 # Set up mail at /admin/mail before you turn this on.
 SIGNUP=false
 
