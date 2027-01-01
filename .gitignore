@@ -5,3 +5,6 @@
 *.db-wal
 /kod-cafe.yaml
 .env*
+/deploy/config/
+/deploy/config.new/
+/deploy/compose.override.yaml

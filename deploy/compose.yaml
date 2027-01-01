@@ -1,4 +1,4 @@
-# kod.cafe on one server. ./setup makes the .env that this needs.
+# kod.cafe on one server. ./setup writes the settings, which are in config and compose.override.yaml.
 name: kod-cafe
 
 services:
@@ -6,34 +6,19 @@ services:
   turna:
     # Older ones since 0.13.2 can't get a certificate without a DNS provider.
     image: ghcr.io/rakunlabs/turna:v0.13.8
-    # Not where another Turna runs already, see the README.
-    profiles: [turna]
     restart: unless-stopped
     # So that it sees where people come from, also with IPv6.
     network_mode: host
-    configs:
-      - source: turna
-        target: /etc/turna.yaml
     volumes:
+      - ./config/turna.yaml:/etc/turna.yaml:ro
       - certificates:/certificates
     depends_on: [cafe, relay]
 
   cafe:
     image: ghcr.io/rakunlabs/kod-cafe:latest
     restart: unless-stopped
-    ports: ["127.0.0.1:${CAFE_PORT:-8080}:8080"]
-    environment:
-      KOD_CAFE_EXTERNAL_URL: https://${DOMAIN:?run ./setup first}
-      KOD_CAFE_TICKET_KEY: ${TICKET_KEY:?}
-      KOD_CAFE_SIGNUP: ${SIGNUP:-false}
-      KOD_CAFE_ADMIN_USERNAME: ${ADMIN_USERNAME:?}
-      KOD_CAFE_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
-      KOD_CAFE_STORE_POSTGRES: postgres://postgres:${POSTGRES_PASSWORD:?}@database/postgres?sslmode=disable
-    configs:
-      - source: cafe
-        target: /etc/kod-cafe.yaml
-        uid: "65534"
-        mode: 0400
+    volumes:
+      - ./config/kod-cafe.yaml:/etc/kod-cafe.yaml:ro
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -46,21 +31,8 @@ services:
     image: ghcr.io/rakunlabs/kod-server:latest
     restart: unless-stopped
     init: true
-    ports: ["127.0.0.1:${RELAY_PORT:-4455}:4455"]
-    command:
-      - --listen
-      - 0.0.0.0:4455
-      - --accounts
-      - https://${DOMAIN}
-      - --key
-      - ${TICKET_PUBLIC_KEY:?}
-      - --admin-key-file
-      - /etc/admin.key
-    configs:
-      - source: relay_admin_key
-        target: /etc/admin.key
-        uid: "65534"
-        mode: 0400
+    volumes:
+      - ./config/relay.key:/etc/relay.key:ro
     # Each connection is a file.
     ulimits:
       nofile: 65536
@@ -72,8 +44,9 @@ services:
     image: postgres:18-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_PASSWORD_FILE: /etc/database.password
     volumes:
+      - ./config/database.password:/etc/database.password:ro
       - database:/var/lib/postgresql
     healthcheck:
       test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"]
@@ -83,76 +56,3 @@ services:
 volumes:
   certificates:
   database:
-
-configs:
-  relay_admin_key:
-    environment: RELAY_ADMIN_KEY
-
-  cafe:
-    content: |
-      relay_admin:
-        - url: http://relay:4455
-          key: ${RELAY_ADMIN_KEY:?}
-
-  turna:
-    content: |
-      server:
-        entrypoints:
-          web:
-            address: ":80"
-          websecure:
-            address: ":443"
-        http:
-          tls:
-            # kod on Windows 10 has no 1.3.
-            min_version: "1.2"
-            acme:
-              enabled: true
-              email: ${ACME_EMAIL:?}
-              domains: ["${DOMAIN}"]
-              cache_dir: /certificates
-          middlewares:
-            to_https:
-              redirect_continue:
-                permanent: true
-                redirects:
-                  - regex: ^(.*)$$
-                    replacement: https://${DOMAIN}$$1
-            security:
-              secure_headers:
-                frame_options: SAMEORIGIN
-                referrer_policy: same-origin
-            # Only Turna says where somebody comes from.
-            origin:
-              headers:
-                custom_request_headers:
-                  X-Forwarded-For: ""
-                  X-Real-IP: ""
-                  True-Client-IP: ""
-            relay:
-              service:
-                loadbalancer:
-                  servers:
-                    - url: http://127.0.0.1:${RELAY_PORT:-4455}
-            cafe:
-              service:
-                loadbalancer:
-                  servers:
-                    - url: http://127.0.0.1:${CAFE_PORT:-8080}
-          routers:
-            web:
-              entrypoints: [web]
-              path: /*
-              middlewares: [to_https]
-            relay:
-              entrypoints: [websecure]
-              host: ${DOMAIN}
-              path: ["/r/*", "/.well-known/kod.json"]
-              tls: {}
-              middlewares: [security, origin, relay]
-            cafe:
-              entrypoints: [websecure]
-              host: ${DOMAIN}
-              path: /*
-              tls: {}
-              middlewares: [security, origin, cafe]

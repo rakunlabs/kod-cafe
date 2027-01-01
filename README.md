@@ -8,7 +8,7 @@ The two don't need to talk to each other: kod gets a ticket here and shows it to
 
 ## Run it with Docker
 
-`deploy` has all of it for one server: this program, `kod-server`, PostgreSQL, and [Turna](https://github.com/rakunlabs/turna), which gets the certificate. You need Docker with Compose 2.23.1 or newer, a domain that leads to the server, and the ports 80 and 443.
+`deploy` has all of it for one server: this program, `kod-server`, PostgreSQL, and [Turna](https://github.com/rakunlabs/turna), which gets the certificate. You need Docker with Compose 2.23.1 or newer, a domain that leads to the server, and port 443.
 
 ```sh
 git clone https://github.com/rakunlabs/kod-cafe && cd kod-cafe/deploy
@@ -16,14 +16,24 @@ git clone https://github.com/rakunlabs/kod-cafe && cd kod-cafe/deploy
 docker compose up -d
 ```
 
-`setup` writes new keys and passwords into `deploy/.env` and prints the password of `admin`. Keep a copy of that file: without it, nobody can read the secrets in the database. Then set up mail at `/admin/mail`, change `SIGNUP` to `true` in `.env`, and run `docker compose up -d` again.
+`setup` writes new keys and passwords into the folder `config` and `compose.override.yaml`, and prints the password of `admin`. Keep a copy of both: without `ticket_key`, nobody can read the secrets in the database. All settings of this program are in `config/kod-cafe.yaml`.
+
+Then set up mail at `/admin/mail`, change `signup` to `true` in `config/kod-cafe.yaml`, and run `docker compose restart cafe`.
 
 ```sh
-docker compose pull && docker compose up -d                                             # Update
-docker compose exec -T database pg_dump -U postgres postgres | gzip > kod-cafe.sql.gz       # Back up
+docker compose pull && docker compose up -d    # Update
+./backup                                       # Back up into /var/backups/kod-cafe
 ```
 
-If Turna runs on the server already, empty `COMPOSE_PROFILES` in `.env` before the first start, choose free ports there, and add the routers and middlewares from the end of `compose.yaml` to its configuration.
+`backup` keeps 14 days. Run it each day, and copy the files to another computer. They have all keys in them. To restore one, unpack it into an empty folder and run there:
+
+```sh
+docker compose up -d --wait database
+docker compose exec -T database pg_restore -U postgres -d postgres --clean --if-exists < database.dump
+docker compose up -d
+```
+
+If Turna runs on the server already, turn the one from here off at the end of `compose.override.yaml` before the first start, choose free ports there, and add the routers and middlewares from `config/turna.yaml` to its configuration.
 
 A tag such as `v0.1.0` makes a release: GitHub builds the images `ghcr.io/rakunlabs/kod-cafe` and `ghcr.io/rakunlabs/kod-server`. The second one comes from the commit of kod in `.github/workflows/release.yml`, and is only built again when that changes.
 
@@ -63,7 +73,7 @@ Then start both programs, with the public key for `kod-server`:
 kod-server --listen 127.0.0.1:4455 --accounts https://kod.cafe --key PUBLIC_KEY
 ```
 
-A web server with a certificate goes in front of them. `/r/*` and `/.well-known/kod.json` go to `kod-server`, and everything else to this program. [`deploy/compose.yaml`](deploy/compose.yaml) has the configuration of [Turna](https://github.com/rakunlabs/turna) for that at its end.
+A web server with a certificate goes in front of them. `/r/*` and `/.well-known/kod.json` go to `kod-server`, and everything else to this program. [`deploy/setup`](deploy/setup) has the configuration of [Turna](https://github.com/rakunlabs/turna) for that.
 
 If `kod-server` has another address than `external_url`, put that into `relays`, and give it to `kod-server` with `--address`.
 
