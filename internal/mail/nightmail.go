@@ -18,12 +18,17 @@ var nightmailClient = &http.Client{
 
 // sendNightmail uses https://nightmail.dev/docs/operations/sendEmail.md.
 func (s Settings) sendNightmail(ctx context.Context, m Message) error {
-	body, err := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"from": s.From, "fromName": s.FromName, "to": m.To, "subject": m.Subject, "text": m.Text,
 		"kind": "transactional", "autoSubmitted": "auto-generated",
 		// It would lead the links through another server.
 		"tracking": false,
-	})
+	}
+	if m.HTML != "" {
+		fields["html"] = m.HTML
+	}
+
+	body, err := json.Marshal(fields)
 	if err != nil {
 		return fmt.Errorf("encode mail; %w", err)
 	}

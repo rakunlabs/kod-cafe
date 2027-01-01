@@ -33,11 +33,12 @@ type Store interface {
 	SetSetting(ctx context.Context, name, value string) error
 }
 
-// Message is a mail without any formatting.
+// Message is a mail. A Letter makes one.
 type Message struct {
 	To      string
 	Subject string
 	Text    string
+	HTML    string
 
 	// id stays the same when it is sent again.
 	id string

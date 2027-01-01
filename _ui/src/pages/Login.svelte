@@ -1,9 +1,13 @@
 <script lang="ts">
   import { call, Problem, said } from '@/lib/api';
+  import Brand from '@/lib/Brand.svelte';
   import Field from '@/lib/Field.svelte';
   import Notice from '@/lib/Notice.svelte';
   import Small from '@/lib/Small.svelte';
-  import { route, safe, session } from '@/lib/state.svelte';
+  import { go, route, safe, session } from '@/lib/state.svelte';
+
+  /** Shows the form for the password also if the page is without it. */
+  let { password: asked = false }: { password?: boolean } = $props();
 
   const query = new URLSearchParams(route.query);
   const info = $derived(session.info!);
@@ -21,6 +25,8 @@
     signed_out: 'You are not signed in any more. Sign in and try again.',
   });
 
+  const form = $derived(info.password === 'shown' || (info.password === 'hidden' && (asked || !info.providers.length)));
+
   // The first one becomes the administrator.
   let creating = $state(session.info!.first && session.info!.signup === 'open');
   let username = $state('');
@@ -33,9 +39,11 @@
     busy = true;
     error = '';
     try {
-      const path = creating ? '/login/register/local' : '/login/pass/local';
-      await call('POST', path, { username: username.trim(), password, ...(creating ? { password_confirm: password } : {}) });
-      location.assign((next || '/rooms') + location.hash);
+      const path = creating ? '/login/register/local' : '/login/pass/local' + more;
+      const answer = await call<{ next?: string }>('POST', path, { username: username.trim(), password, ...(creating ? { password_confirm: password } : {}) });
+      // Who needs a code goes on there.
+      if (answer.next) go(answer.next + location.hash);
+      else location.assign((next || '/rooms') + location.hash);
     } catch (e) {
       if (e instanceof Problem && e.status === 401) error = 'The username or the password is wrong.';
       else if (e instanceof Problem && e.code === 'too_many_attempts') error = 'Too many wrong passwords. Try again in a while.';
@@ -61,28 +69,32 @@
   {#if info.providers.length}
     <div class="space-y-2">
       {#each info.providers as one (one.name)}
-        <a class="btn w-full" rel="external" href="/login/pass/{one.name}?next={encodeURIComponent(next)}" onclick={(event) => { event.preventDefault(); location.assign(event.currentTarget.href); }}>Continue with {one.label}</a>
+        <a class="btn w-full" rel="external" href="/login/pass/{one.name}?next={encodeURIComponent(next)}" onclick={(event) => { event.preventDefault(); location.assign(event.currentTarget.href); }}><Brand brand={one.brand} />Continue with {one.label}</a>
       {/each}
     </div>
-    <div class="flex items-center gap-3 text-[13px] text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or</div>
+    {#if form}<div class="flex items-center gap-3 text-[13px] text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or</div>{/if}
   {/if}
 
-  <form class="space-y-4" onsubmit={submit}>
-    <!-- svelte-ignore a11y_autofocus -->
-    <Field label="Username" bind:value={username} name="username" required minlength={creating ? 2 : 1} maxlength={64} autocomplete="username" autocapitalize="none" spellcheck="false" autofocus hint={creating ? "Others see it in a room, and it can't change later." : undefined} />
-    <Field label="Password" type="password" bind:value={password} name="password" required minlength={creating ? 8 : 1} autocomplete={creating ? 'new-password' : 'current-password'} hint={creating ? 'At least 8 characters.' : undefined} />
-    {#if error}<Notice>{error}</Notice>{/if}
-    <button class="btn btn-main w-full" disabled={busy}>{creating ? 'Create account' : 'Sign in'}</button>
-  </form>
+  {#if form}
+    <form class="space-y-4" onsubmit={submit}>
+      <!-- svelte-ignore a11y_autofocus -->
+      <Field label="Username" bind:value={username} name="username" required minlength={creating ? 2 : 1} maxlength={64} autocomplete="username" autocapitalize="none" spellcheck="false" autofocus hint={creating ? "Others see it in a room, and it can't change later." : undefined} />
+      <Field label="Password" type="password" bind:value={password} name="password" required minlength={creating ? 8 : 1} autocomplete={creating ? 'new-password' : 'current-password'} hint={creating ? 'At least 8 characters.' : undefined} />
+      {#if error}<Notice>{error}</Notice>{/if}
+      <button class="btn btn-main w-full" disabled={busy}>{creating ? 'Create account' : 'Sign in'}</button>
+    </form>
 
-  <div class="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
-    {#if info.signup === 'mail'}
-      <a class="link" href="/signup{more}">Create an account</a>
-    {:else if info.signup === 'open'}
-      <button class="link" onclick={() => { creating = !creating; error = ''; }}>{creating ? 'I have an account' : 'Create an account'}</button>
-    {:else if !info.providers.length}
-      <span class="text-muted">New accounts are not possible here right now.</span>
-    {/if}
-    {#if info.mail}<a class="link" href="/forgot{more}">Forgot your password?</a>{/if}
-  </div>
+    <div class="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
+      {#if info.signup === 'mail'}
+        <a class="link" href="/signup{more}">Create an account</a>
+      {:else if info.signup === 'open'}
+        <button class="link" onclick={() => { creating = !creating; error = ''; }}>{creating ? 'I have an account' : 'Create an account'}</button>
+      {:else if !info.providers.length}
+        <span class="text-muted">New accounts are not possible here right now.</span>
+      {/if}
+      {#if info.mail}<a class="link" href="/forgot{more}">Forgot your password?</a>{/if}
+    </div>
+  {:else if !info.providers.length}
+    <p class="text-muted">Nobody can sign in here right now.</p>
+  {/if}
 </Small>

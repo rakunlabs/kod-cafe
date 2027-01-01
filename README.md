@@ -79,6 +79,12 @@ If `kod-server` has another address than `external_url`, put that into `relays`,
 
 Administrators manage users at `/admin/users`.
 
+## Two-step sign-in
+
+People can turn it on at `/account`, with any authenticator app. Then each sign-in needs a code from it, also one through a provider. There are 10 recovery codes for who loses the phone. If those are gone too, an administrator can turn it off at `/admin/users`.
+
+The keys for the apps are encrypted with a key made from `ticket_key`. With a new `ticket_key`, the codes of the apps don't work any more, but the recovery codes do.
+
 ## Mail
 
 Administrators set up mail at `/admin/mail`, with an SMTP server or [Nightmail](https://nightmail.dev), also your own installation of it. The page can send a test. Set this up before you let everybody sign up with `signup: true`.
@@ -119,6 +125,14 @@ Then blocking somebody in a room, and disabling or deleting an account, also end
 Administrators add providers at `/admin/providers`: Google, GitHub, or any other one with OpenID Connect, such as Keycloak. Make an OAuth client there first, with the callback address `https://kod.cafe/login/callback/NAME`, where `NAME` is the name that you give the provider here.
 
 For each provider you choose whether people without an account can make one, which is separate from `signup`, and which email domains may sign in. Newcomers choose a username. Who has an account already signs in to it and connects the provider at `/account`. Accounts are never connected by themselves because the email address is the same.
+
+On the same page, administrators choose where people can sign in with a username and a password:
+
+- On the sign-in page.
+- Only at `/login/password`, while the sign-in page shows the providers.
+- Not at all. Then there are also no new accounts with a password, and `Forgot your password?` is off. This needs a provider that is connected to your own account.
+
+The server refuses changes after which no administrator could sign in. If that happens anyway, because the provider is down for example, put `password_login: true` into `kod-cafe.yaml` and start the server again. It brings passwords back until you remove it.
 
 The client secrets are encrypted in the database with a key made from `ticket_key`. With a new `ticket_key`, enter them again.
 

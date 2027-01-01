@@ -24,6 +24,7 @@ import (
 	"github.com/rakunlabs/ada/middleware/auth"
 	"github.com/rakunlabs/ada/middleware/auth/authz"
 	"github.com/rakunlabs/ada/middleware/auth/guard"
+	"github.com/rakunlabs/ada/middleware/auth/identity"
 	"github.com/rakunlabs/ada/middleware/auth/issuer/backend"
 	"github.com/rakunlabs/ada/middleware/auth/issuer/crypto"
 	"github.com/rakunlabs/ada/middleware/auth/oauthserver"
@@ -62,6 +63,10 @@ type Config struct {
 	// deployments. Users are still managed (and SSO identities can be
 	// mapped to them).
 	DisableLocal bool `cfg:"disable_local"`
+
+	// LocalStep can take over after the right password, such as to ask for
+	// more. True if it has answered.
+	LocalStep func(w http.ResponseWriter, r *http.Request, id *identity.Identity) bool `cfg:"-"`
 
 	// Limiter locks accounts after repeated failed logins.
 	Limiter guard.Config `cfg:"limiter"`
@@ -124,6 +129,7 @@ type Kit struct {
 
 	cfg   Config
 	base  string
+	local *localLogin
 	extra []strategy.Authenticator
 }
 
@@ -209,13 +215,14 @@ func New(ctx context.Context, cfg Config, stores Stores, opts ...Option) (*Kit, 
 	if !cfg.DisableLocal {
 		k.Guard = guard.New(cfg.Limiter)
 
-		a.Strategy(local.New("local", svc.Verifier(),
+		k.local = &localLogin{step: cfg.LocalStep, Strategy: local.New("local", svc.Verifier(),
 			local.WithLabel(firstNonEmpty(cfg.LocalLabel, "Username")),
 			local.WithLimiter(k.Guard),
 			local.WithRegistrar(svc.Registrar()),
 			local.WithRegisterEnabled(func() bool { return svc.SignupOpen(context.Background()) }),
 			local.WithAutoLogin(true),
-		))
+		)}
+		a.Strategy(k.local)
 	}
 
 	for _, s := range k.extra {
@@ -287,6 +294,35 @@ func New(ctx context.Context, cfg Config, stores Stores, opts ...Option) (*Kit, 
 	k.Auth = a
 
 	return k, nil
+}
+
+// localLogin is the login with a password, and what comes after it.
+type localLogin struct {
+	*local.Strategy
+	step func(w http.ResponseWriter, r *http.Request, id *identity.Identity) bool
+}
+
+func (l *localLogin) Login(w http.ResponseWriter, r *http.Request) (*identity.Identity, strategy.Outcome, error) {
+	id, outcome, err := l.Strategy.Login(w, r)
+	if err == nil && id != nil && outcome == strategy.OutcomeContinue && l.step != nil && l.step(w, r, id) {
+		return nil, strategy.OutcomePending, nil
+	}
+
+	return id, outcome, err
+}
+
+// AllowLocal turns the login and the sign-up with a password on or off.
+func (k *Kit) AllowLocal(on bool) error {
+	if k.local == nil {
+		return nil
+	}
+
+	k.Auth.Registry().Remove(k.local.Name())
+	if !on {
+		return nil
+	}
+
+	return k.Auth.Registry().Add(k.local)
 }
 
 // Close releases the limiter and the strategies.

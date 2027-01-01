@@ -120,7 +120,7 @@ func (a *app) leads(browser *http.Client, address string) string {
 			address = a.url + address
 		}
 		req, _ := http.NewRequestWithContext(a.t.Context(), http.MethodGet, address, nil)
-		if strings.HasPrefix(address, a.url) && !strings.HasPrefix(req.URL.Path, "/login/") && !strings.HasPrefix(req.URL.Path, "/oauth/") {
+		if strings.HasPrefix(address, a.url) && (!strings.HasPrefix(req.URL.Path, "/login/") || req.URL.Path == codePage) && !strings.HasPrefix(req.URL.Path, "/oauth/") {
 			return req.URL.RequestURI()
 		}
 
@@ -188,7 +188,6 @@ func TestProviders(t *testing.T) {
 	idp := newProvider(t)
 	admin := a.admin()
 
-	type body = map[string]any
 	with := func(changes body) body {
 		out := body{
 			"name": "idp", "label": "My <IdP>", "kind": "oidc", "issuer": idp.url, "client_id": "client",
@@ -337,6 +336,7 @@ func TestGitHub(t *testing.T) {
 		"secret": "secret", "enabled": true, "signup": true, "domains": []string{"x.example"},
 	}, http.StatusNoContent, "")
 
+	a.does(a.browser(), get, "/info", nil, http.StatusOK, `"brand":"github"`)
 	browser := a.browser()
 	a.goes(browser, "/login/pass/github", "/welcome")
 	a.does(browser, get, "/welcome", nil, http.StatusOK, `"username":"mona"`)
@@ -346,7 +346,7 @@ func TestGitHub(t *testing.T) {
 	}
 
 	found, err := a.srv.providers.Connections(t.Context(), a.id("mona"))
-	if err != nil || fmt.Sprint(found) != "[{github GitHub mona true}]" {
+	if err != nil || fmt.Sprint(found) != "[{github GitHub github mona true}]" {
 		t.Fatalf("connections: %v %v", found, err)
 	}
 }

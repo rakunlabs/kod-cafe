@@ -22,7 +22,7 @@
       {#if session.me}
         <a class="btn btn-main" href="/rooms">Your rooms</a>
       {:else if session.info?.signup}
-        <a class="btn btn-main" href={session.info.signup === 'mail' ? '/signup' : '/login'}>Create an account</a>
+        <a class="btn btn-main" href={session.info.signup === 'mail' && session.info.password === 'shown' ? '/signup' : '/login'}>Create an account</a>
       {/if}
       <a class="btn {session.me || session.info?.signup ? '' : 'btn-main'}" href="/#get">Get kod</a>
     </div>
@@ -62,7 +62,7 @@
       </div>
       <ul class="rows rounded-lg border border-line-strong text-sm" aria-label="Who is in a room, for example">
         {#each [['bg-link', 'Ada', 'Owner'], ['bg-string', 'Bob', 'src/cart.rs'], ['bg-string', 'Bob / OpenCode', 'src/price.rs'], ['bg-keyword', 'Eve', 'README.md']] as [color, name, where] (name)}
-          <li class="flex items-center gap-3 px-4 py-3"><span class="size-2 rounded-full {color}"></span><span class="font-medium">{name}</span><span class="ml-auto text-muted">{where}</span></li>
+          <li class="flex items-center gap-3 px-4 py-3"><span class="size-2 {color}"></span><span class="font-medium">{name}</span><span class="ml-auto text-muted">{where}</span></li>
         {/each}
       </ul>
     </div>

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rakunlabs/ada"
@@ -24,6 +25,7 @@ import (
 	"github.com/rakunlabs/kod-cafe/internal/relays"
 	"github.com/rakunlabs/kod-cafe/internal/rooms"
 	"github.com/rakunlabs/kod-cafe/internal/seal"
+	"github.com/rakunlabs/kod-cafe/internal/second"
 	"github.com/rakunlabs/kod-cafe/internal/store"
 )
 
@@ -61,6 +63,10 @@ type web struct {
 	// external is the address of this server, and name what mails call it.
 	external, name string
 	signup         bool
+
+	second          *second.Service
+	passwords       atomic.Value
+	passwordsForced bool
 }
 
 var _ providers.Flow = (*web)(nil)
@@ -126,6 +132,14 @@ func (p *web) mount(mux *ada.Server) {
 		{http.MethodPost, "/reset/link", own, p.resetLink},
 		{http.MethodPost, "/reset", own, p.resetDone},
 
+		{http.MethodPost, "/code", own, p.codeDone},
+
+		{http.MethodGet, "/second", user, p.secondGet},
+		{http.MethodPost, "/second/setup", user, p.secondSetup},
+		{http.MethodPost, "/second", user, p.secondOn},
+		{http.MethodPost, "/second/codes", user, p.secondCodes},
+		{http.MethodPost, "/second/off", user, p.secondOff},
+
 		{http.MethodGet, "/connections", user, p.connections},
 		{http.MethodPost, "/connections/{name}", user, p.connect},
 		{http.MethodDelete, "/connections/{name}", user, p.disconnect},
@@ -139,6 +153,10 @@ func (p *web) mount(mux *ada.Server) {
 		{http.MethodPost, "/admin/providers", p.admin(user, permProviders), p.addProvider},
 		{http.MethodPut, "/admin/providers/{name}", p.admin(user, permProviders), p.setProvider},
 		{http.MethodDelete, "/admin/providers/{name}", p.admin(user, permProviders), p.deleteProvider},
+		{http.MethodGet, "/admin/passwords", p.admin(user, permProviders), p.passwordsGet},
+		{http.MethodPut, "/admin/passwords", p.admin(user, permProviders), p.passwordsSet},
+		{http.MethodGet, "/admin/second", p.admin(user, users.PermUsersRead), p.secondUsers},
+		{http.MethodDelete, "/admin/second/{id}", p.admin(user, users.PermUsersWrite), p.secondReset},
 		{http.MethodGet, "/admin/rooms", p.admin(user, permRooms), p.openRooms},
 		{http.MethodPost, "/admin/rooms/close", p.admin(user, permRooms), p.closeRoom},
 		{http.MethodPost, "/admin/rooms/remove", p.admin(user, permRooms), p.removeGuest},
@@ -175,7 +193,7 @@ func (p *web) info(_ http.ResponseWriter, r *http.Request) (any, error) {
 	}
 
 	signup := ""
-	if p.kit.Users.SignupOpen(r.Context()) {
+	if p.passwordsOn() && p.kit.Users.SignupOpen(r.Context()) {
 		signup = "open"
 	} else if p.canSignUp() {
 		signup = "mail"
@@ -186,6 +204,7 @@ func (p *web) info(_ http.ResponseWriter, r *http.Request) (any, error) {
 		"version": config.Version,
 		// "open" makes an account at once, and "mail" needs a link first.
 		"signup":    signup,
+		"password":  p.passwordMode(),
 		"first":     p.kit.Users.NoUsers(r.Context()),
 		"mail":      p.mail.Enabled(),
 		"providers": offered,
@@ -374,8 +393,23 @@ func (p *web) begin(w http.ResponseWriter, r *http.Request, user *users.User, pr
 	return nil
 }
 
-// enter starts a session, and returns where to go on.
+// enter starts a session, and returns where to go on. Who needs a code goes to
+// the page for it first.
 func (p *web) enter(w http.ResponseWriter, r *http.Request, user *users.User, provider string) (string, error) {
+	needed, err := p.second.Needed(r.Context(), user.ID)
+	if err != nil {
+		return "", err
+	}
+	if needed {
+		p.keep(w, r, cookieCode, waiting{user.ID, provider, stateOf(user)})
+
+		return codePage, nil
+	}
+
+	return p.through(w, r, user, provider)
+}
+
+func (p *web) through(w http.ResponseWriter, r *http.Request, user *users.User, provider string) (string, error) {
 	if err := p.begin(w, r, user, provider); err != nil {
 		return "", err
 	}
@@ -518,7 +552,7 @@ func (p *web) disconnect(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 
-	err = p.providers.Disconnect(r.Context(), user, r.PathValue("name"))
+	err = p.providers.Disconnect(r.Context(), user.ID, r.PathValue("name"), user.HasPassword() && p.passwordsOn())
 	if errors.Is(err, providers.ErrOnlyWay) {
 		return nil, &problem{http.StatusConflict, "only_way", "This is your only way to sign in. Connect another one first."}
 	}
@@ -624,11 +658,20 @@ func (p *web) setProvider(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	in.Name = r.PathValue("name")
+	if !in.Enabled {
+		if err := p.keepsAdmin(r.Context(), in.Name); err != nil {
+			return nil, err
+		}
+	}
 
 	return nil, saved(p.providers.Set(r.Context(), in))
 }
 
 func (p *web) deleteProvider(_ http.ResponseWriter, r *http.Request) (any, error) {
+	if err := p.keepsAdmin(r.Context(), r.PathValue("name")); err != nil {
+		return nil, err
+	}
+
 	return nil, saved(p.providers.Delete(r.Context(), r.PathValue("name")))
 }
 

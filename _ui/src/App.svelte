@@ -6,6 +6,7 @@
   import Account from '@/pages/Account.svelte';
   import Ask from '@/pages/Ask.svelte';
   import Authorize from '@/pages/Authorize.svelte';
+  import Code from '@/pages/Code.svelte';
   import Email from '@/pages/Email.svelte';
   import Home from '@/pages/Home.svelte';
   import Login from '@/pages/Login.svelte';
@@ -22,6 +23,8 @@
   const pages: Record<string, Shown> = {
     '/': { page: Home },
     '/login': { page: Login, bare: true },
+    '/login/password': { page: Login, bare: true, props: { password: true } },
+    '/login/code': { page: Code, bare: true },
     '/signup': { page: Ask, bare: true, props: { what: 'signup' } },
     '/signup/confirm': { page: Password, bare: true, props: { what: 'signup' } },
     '/forgot': { page: Ask, bare: true, props: { what: 'forgot' } },

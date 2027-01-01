@@ -41,7 +41,7 @@ const (
 	maxTries    = 10
 )
 
-func (p *web) canSignUp() bool { return p.signup && p.mail.Enabled() }
+func (p *web) canSignUp() bool { return p.signup && p.passwordsOn() && p.mail.Enabled() }
 
 // limitSignup is for the sign-up of the login page, which is there without
 // mails.
@@ -63,12 +63,21 @@ func (p *web) mayMakeAccount(r *http.Request) bool {
 
 // sealed makes a link that holds for a while.
 func (p *web) sealed(purpose, page string, during time.Duration, what any) (string, error) {
+	text, err := p.sealFor(purpose, during, what)
+	if err != nil {
+		return "", err
+	}
+
+	return p.external + page + "#" + text, nil
+}
+
+func (p *web) sealFor(purpose string, during time.Duration, what any) (string, error) {
 	text, err := json.Marshal(lasting{time.Now().Add(during).Unix(), what})
 	if err != nil {
 		return "", err
 	}
 
-	return p.external + page + "#" + p.box.Seal(purpose, text), nil
+	return p.box.Seal(purpose, text), nil
 }
 
 var (
@@ -108,14 +117,26 @@ func (p *web) asked(w http.ResponseWriter, r *http.Request) (string, error) {
 }
 
 // post sends a mail, but not too many to one address.
-func (p *web) post(address, subject, text string) {
+func (p *web) post(address, subject string, letter mail.Letter) {
 	if !p.limit.Allow("to "+strings.ToLower(address), maxToOne) {
 		slog.Warn("too many mails to one address", "subject", subject)
 
 		return
 	}
 
-	p.mail.Queue(mail.Message{To: address, Subject: subject, Text: text})
+	message, err := p.write(address, subject, letter)
+	if err != nil {
+		slog.Error("write mail", "subject", subject, "error", err)
+
+		return
+	}
+	p.mail.Queue(message)
+}
+
+func (p *web) write(address, subject string, letter mail.Letter) (mail.Message, error) {
+	letter.Server, letter.Home = p.name, p.external
+
+	return letter.Message(address, subject)
 }
 
 func (p *web) signupAsk(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -135,14 +156,23 @@ func (p *web) signupAsk(w http.ResponseWriter, r *http.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		p.post(address, "Your new account at "+p.name, "Open this link to choose a username and a password:\n\n"+to+
-			"\n\nIt works for a day. If you didn't ask for an account, ignore this mail.\n")
+		p.post(address, "Your new account at "+p.name, mail.Letter{
+			Title:  "Create your account",
+			Lines:  []string{"Your email address works. Now choose a username and a password."},
+			Button: "Create account", Link: to,
+			Notes: []string{"The link works for a day. If you didn't ask for an account, ignore this mail."},
+		})
 	case err != nil:
 		return nil, err
 	default:
-		p.post(address, "Your account at "+p.name, "Somebody wanted to create an account with this address, but you have one already: "+
-			known.Username+"\n\nIf you forgot the password, choose a new one here:\n\n"+p.external+forgotPage+
-			"\n\nIf that wasn't you, ignore this mail.\n")
+		p.post(address, "Your account at "+p.name, mail.Letter{
+			Title: "You have an account already",
+			Lines: []string{"Somebody wanted to create an account with this address, but there is one. " +
+				"If you forgot the password, you can choose a new one."},
+			Name: "Username", Value: known.Username,
+			Button: "Choose a new password", Link: p.external + forgotPage,
+			Notes: []string{"If that wasn't you, ignore this mail."},
+		})
 	}
 
 	return nil, nil
@@ -182,7 +212,7 @@ func (p *web) signupDone(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !p.signup {
+	if !p.signup || !p.passwordsOn() {
 		return nil, errClosed
 	}
 	if !p.mayMakeAccount(r) {
@@ -222,6 +252,9 @@ func stateOf(user *users.User) string {
 }
 
 func (p *web) forgotAsk(w http.ResponseWriter, r *http.Request) (any, error) {
+	if !p.passwordsOn() {
+		return nil, errNoPasswords
+	}
 	if !p.mail.Enabled() {
 		return nil, errNoMail
 	}
@@ -241,15 +274,23 @@ func (p *web) forgotAsk(w http.ResponseWriter, r *http.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		p.post(user.Email, "A new password for "+p.name, "Your username is "+user.Username+
-			". Open this link to choose a new password:\n\n"+to+
-			"\n\nIt works for an hour. If you didn't ask for it, ignore this mail. Your password stays as it is.\n")
+		p.post(user.Email, "A new password for "+p.name, mail.Letter{
+			Title: "Choose a new password",
+			Lines: []string{"Somebody asked for a new password for your account."},
+			Name:  "Username", Value: user.Username,
+			Button: "Choose a new password", Link: to,
+			Notes: []string{"The link works for an hour. If you didn't ask for it, ignore this mail. Your password stays as it is."},
+		})
 	}
 
 	return nil, nil
 }
 
 func (p *web) resetOf(r *http.Request) (*choosing, *users.User, error) {
+	if !p.passwordsOn() {
+		return nil, nil, errNoPasswords
+	}
+
 	var wish resetting
 	in, err := p.opened(r, linkReset, &wish)
 	if err != nil {
@@ -295,6 +336,21 @@ func (p *web) resetDone(w http.ResponseWriter, r *http.Request) (any, error) {
 	return p.entered(w, r, user, "local")
 }
 
+// sure makes sure that it is the owner, as a browser that somebody left open
+// is not enough to get into the account for ever.
+func (p *web) sure(r *http.Request, user *users.User, password string) error {
+	if !p.limit.Allow("password of "+user.ID, maxTries) {
+		return errTooMany
+	}
+	if user.HasPassword() && p.passwordsOn() {
+		if _, err := p.kit.Users.Verifier()(r.Context(), user.Username, password); err != nil {
+			return &problem{http.StatusForbidden, "password", "The password is wrong."}
+		}
+	}
+
+	return nil
+}
+
 // moving is in a link for another address.
 type moving struct {
 	User string `json:"user"`
@@ -323,23 +379,21 @@ func (p *web) emailAsk(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !p.limit.Allow("email of "+user.ID, maxTries) {
-		return nil, errTooMany
-	}
-	// Who has the address gets into the account, so a browser that somebody
-	// left open is not enough.
-	if user.HasPassword() {
-		if _, err := p.kit.Users.Verifier()(r.Context(), user.Username, in.Password); err != nil {
-			return nil, &problem{http.StatusForbidden, "password", "The password is wrong."}
-		}
+	if err := p.sure(r, user, in.Password); err != nil {
+		return nil, err
 	}
 
 	to, err := p.sealed(linkEmail, emailPage, resetTTL, moving{user.ID, user.Email, address})
 	if err != nil {
 		return nil, err
 	}
-	p.post(address, "Your address at "+p.name, "Open this link to use this address for the account "+user.Username+":\n\n"+to+
-		"\n\nIt works for an hour. If you don't know this account, ignore this mail.\n")
+	p.post(address, "Your address at "+p.name, mail.Letter{
+		Title: "Use this address?",
+		Lines: []string{"Your account wants to use this email address."},
+		Name:  "Username", Value: user.Username,
+		Button: "Use this address", Link: to,
+		Notes: []string{"The link works for an hour. If you don't know this account, ignore this mail."},
+	})
 
 	return nil, nil
 }
@@ -384,8 +438,12 @@ func (p *web) emailDone(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	if wish.From != "" {
-		p.post(wish.From, "Your address at "+p.name, "The account "+user.Username+" uses another address now: "+
-			wish.To+"\n\nIf that wasn't you, tell the administrator.\n")
+		p.post(wish.From, "Your address at "+p.name, mail.Letter{
+			Title: "Your address has changed",
+			Lines: []string{"The account " + user.Username + " uses another email address now."},
+			Name:  "New address", Value: wish.To,
+			Notes: []string{"If that wasn't you, tell the administrator."},
+		})
 	}
 
 	return nil, nil
@@ -433,9 +491,14 @@ func (p *web) mailTest(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, bad("email", "This is no email address.")
 	}
 
-	err = p.mail.Send(r.Context(), mail.Message{
-		To: address, Subject: "A test from " + p.name, Text: "Mails from " + p.name + " work.\n",
+	message, err := p.write(address, "A test from "+p.name, mail.Letter{
+		Title: "It works", Lines: []string{"Mails from " + p.name + " get through, and look like this one."},
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	err = p.mail.Send(r.Context(), message)
 	if err != nil {
 		return nil, &problem{
 			http.StatusBadGateway, "mail", "The test didn't work: " + strings.TrimPrefix(err.Error(), mail.ErrInvalid.Error()+": ") + ".",

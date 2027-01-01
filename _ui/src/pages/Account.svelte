@@ -1,13 +1,17 @@
 <script lang="ts">
+  import { RectangleEllipsis } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import { call, said, web, type Connection } from '@/lib/api';
+  import Brand from '@/lib/Brand.svelte';
   import Confirm from '@/lib/Confirm.svelte';
   import Field from '@/lib/Field.svelte';
   import Notice from '@/lib/Notice.svelte';
   import Page from '@/lib/Page.svelte';
+  import Second from '@/lib/Second.svelte';
   import { load, route, session } from '@/lib/state.svelte';
 
   const me = $derived(session.me!);
+  const passwords = $derived(session.info!.password !== 'off');
   const query = new URLSearchParams(route.query);
   let connections = $state<Connection[]>([]);
   const label = (name: string | null) => connections.find((one) => one.name === name)?.label ?? 'the provider';
@@ -75,10 +79,11 @@
       <section aria-labelledby="ways">
         <h2 id="ways" class="text-lg">Ways to sign in</h2>
         <ul class="rows mt-3 border-y border-line">
-          {#if me.has_password}<li class="flex min-h-13 items-center">Password</li>{/if}
+          {#if me.has_password && passwords}<li class="flex min-h-13 items-center gap-3"><RectangleEllipsis size={18} aria-hidden="true" />Password</li>{/if}
           {#each connections as one (one.name)}
             <li class="flex min-h-13 items-center justify-between gap-3 py-2">
-              <span class="min-w-0">{one.label}{#if one.connected}<span class="block truncate text-[13px] text-muted">{one.account}</span>{/if}</span>
+              <Brand brand={one.brand} />
+              <span class="min-w-0 flex-1">{one.label}{#if one.connected}<span class="block truncate text-[13px] text-muted">{one.account}</span>{/if}</span>
               <button class="btn btn-small" disabled={busy} aria-label="{one.connected ? 'Disconnect' : 'Connect'} {one.label}" onclick={() => (one.connected ? disconnect(one.name) : connect(one.name))}>{one.connected ? 'Disconnect' : 'Connect'}</button>
             </li>
           {/each}
@@ -93,13 +98,14 @@
         <p class="mt-1 text-muted">{me.email ? me.email : "You have none yet. With one, you can get back in if you forget your password."}</p>
         <form class="mt-4 space-y-4" onsubmit={sendLink}>
           <Field label="New address" type="email" bind:value={email} required autocomplete="email" />
-          {#if me.has_password}<Field label="Your password" type="password" bind:value={emailPassword} required autocomplete="current-password" />{/if}
+          {#if me.has_password && passwords}<Field label="Your password" type="password" bind:value={emailPassword} required autocomplete="current-password" />{/if}
           {@render said_('email')}
           <button class="btn" disabled={busy}>Send link</button>
         </form>
       </section>
     {/if}
 
+    {#if passwords}
     <section aria-labelledby="password">
       <h2 id="password" class="text-lg">{me.has_password ? 'Password' : 'Add a password'}</h2>
       <form class="mt-4 space-y-4" onsubmit={setPassword}>
@@ -110,6 +116,9 @@
         <button class="btn" disabled={busy}>Save password</button>
       </form>
     </section>
+    {/if}
+
+    <Second password={me.has_password && passwords} />
 
     <section aria-labelledby="signout">
       <h2 id="signout" class="text-lg">Other computers</h2>

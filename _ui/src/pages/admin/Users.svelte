@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { call, said } from '@/lib/api';
+  import { call, said, web } from '@/lib/api';
   import Confirm from '@/lib/Confirm.svelte';
   import Field from '@/lib/Field.svelte';
   import { day } from '@/lib/format';
@@ -15,6 +15,7 @@
 
   let users = $state<User[] | null>(null);
   let roles = $state<Role[]>([]);
+  let second = $state<string[]>([]);
   let query = $state('');
   let error = $state('');
   let busy = $state(false);
@@ -27,9 +28,10 @@
 
   async function load() {
     try {
-      const answer = await Promise.all([call<User[] | null>('GET', api), call<Role[]>('GET', api + '/roles')]);
+      const answer = await Promise.all([call<User[] | null>('GET', api), call<Role[]>('GET', api + '/roles'), web<string[]>('GET', '/admin/second')]);
       users = answer[0] ?? [];
       roles = answer[1];
+      second = answer[2];
     } catch (e) {
       error = said(e);
     }
@@ -79,7 +81,7 @@
             <span class="block truncate font-medium {user.disabled ? 'text-muted line-through' : ''}">{user.username}</span>
             {#if user.email}<span class="block truncate text-[13px] text-muted">{user.email}</span>{/if}
           </span>
-          <span class="text-sm text-muted">{[...user.roles, user.disabled ? 'disabled' : ''].filter(Boolean).join(', ')}</span>
+          <span class="text-sm text-muted">{[...user.roles, second.includes(user.id) ? 'two-step' : '', user.disabled ? 'disabled' : ''].filter(Boolean).join(', ')}</span>
           <span class="text-sm text-muted tabular-nums">{day(user.created_at)}</span>
           {#if can('users:write')}<button class="btn btn-small" aria-label="Edit {user.username}" onclick={() => open(user)}>Edit</button>{/if}
         </li>
@@ -114,7 +116,10 @@
   </form>
   {#if editing && editing.id !== session.me!.id}
     {#key editing.id}
-      <div class="mt-5 border-t border-line pt-4">
+      <div class="mt-5 space-y-3 border-t border-line pt-4">
+        {#if second.includes(editing.id)}
+          <Confirm label="Turn off two-step sign-in" question="Only if you are sure who asks for it." disabled={busy} onyes={() => change(() => web('DELETE', `/admin/second/${editing!.id}`))} />
+        {/if}
         <Confirm label="Delete user" question="This can't be undone." disabled={busy} onyes={() => change(() => call('DELETE', `${api}/${editing!.id}`))} />
       </div>
     {/key}

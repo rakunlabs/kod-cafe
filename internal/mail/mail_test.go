@@ -144,11 +144,11 @@ func TestSMTP(t *testing.T) {
 	}
 
 	// It is refused for now the first time.
-	s.Queue(Message{To: "bob@y.example", Subject: "Hellö", Text: "https://a.example/?token=" + strings.Repeat("x", 300) + "\n"})
+	s.Queue(Message{To: "bob@y.example", Subject: "Hellö", Text: "https://a.example/?token=" + strings.Repeat("x", 300) + "\n", HTML: "<p>page</p>"})
 	select {
 	case mail := <-got:
 		login := base64.StdEncoding.EncodeToString([]byte("\x00me\x00a secret"))
-		for _, part := range []string{login, "<bob@y.example>", "Auto-Submitted: auto-generated", "@x.example>", `"kod.cafe" <kod@x.example>`} {
+		for _, part := range []string{login, "<bob@y.example>", "Auto-Submitted: auto-generated", "multipart/alternative", "text/html", "<p>page</p>", "@x.example>", `"kod.cafe" <kod@x.example>`} {
 			if !strings.Contains(mail, part) {
 				t.Fatalf("no %q in:\n%s", part, mail)
 			}
@@ -213,13 +213,13 @@ func TestNightmail(t *testing.T) {
 
 	answers <- http.StatusServiceUnavailable
 	answers <- http.StatusAccepted
-	s.Queue(Message{To: "bob@y.example", Subject: "Hello", Text: "text"})
+	s.Queue(Message{To: "bob@y.example", Subject: "Hello", Text: "text", HTML: "<p>page</p>"})
 	first, second := <-got, <-got
 	if first.id == "" || first.id != second.id || first.key != "Bearer nm_key" {
 		t.Fatalf("requests: %+v %+v", first, second)
 	}
 	for name, value := range map[string]any{
-		"from": "kod@x.example", "to": "bob@y.example", "subject": "Hello", "text": "text",
+		"from": "kod@x.example", "to": "bob@y.example", "subject": "Hello", "text": "text", "html": "<p>page</p>",
 		"autoSubmitted": "auto-generated", "tracking": false,
 	} {
 		if first.body[name] != value {
@@ -263,5 +263,25 @@ func TestSettings(t *testing.T) {
 	}
 	if got, err := Address(" a+b@x.example "); err != nil || got != "a+b@x.example" {
 		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestLetter(t *testing.T) {
+	m, err := Letter{
+		Server: "kod.cafe", Home: "https://kod.cafe", Title: "Hello", Lines: []string{"One & two"},
+		Name: "Username", Value: "<b>eve</b>", Button: "Go on", Link: "https://kod.cafe/reset#a-b_c", Notes: []string{"Note"},
+	}.Message("a@x.example", "Subject")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "Hello\n\nOne & two\n\nUsername: <b>eve</b>\n\nGo on:\nhttps://kod.cafe/reset#a-b_c\n\nNote\n\n-- \nkod.cafe\nhttps://kod.cafe\n"
+	if m.Text != want {
+		t.Fatalf("text: %s", m.Text)
+	}
+	for _, part := range []string{"One &amp; two", "&lt;b&gt;eve", `href="https://kod.cafe/reset#a-b_c"`, `src="https://kod.cafe/icon.png"`} {
+		if !strings.Contains(m.HTML, part) {
+			t.Fatalf("no %q in %s", part, m.HTML)
+		}
 	}
 }

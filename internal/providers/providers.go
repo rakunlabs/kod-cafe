@@ -41,7 +41,10 @@ const (
 	GitHub Kind = "github"
 )
 
-const githubURL = "https://github.com"
+const (
+	githubURL = "https://github.com"
+	googleURL = "https://accounts.google.com"
+)
 
 // Provider is one that an administrator has set up.
 type Provider struct {
@@ -62,6 +65,17 @@ type Provider struct {
 	// Domains are the only ones that an email address can have, if there are
 	// any.
 	Domains []string
+}
+
+func (p Provider) brand() string {
+	switch {
+	case p.Kind == GitHub:
+		return "github"
+	case strings.TrimRight(p.Issuer, "/") == googleURL:
+		return "google"
+	default:
+		return ""
+	}
 }
 
 // Identity is an account at a provider.
@@ -153,7 +167,7 @@ func (s *Service) Offered(ctx context.Context) ([]Connection, error) {
 	out := []Connection{}
 	for _, p := range all {
 		if p.Enabled {
-			out = append(out, Connection{Name: p.Name, Label: p.Label})
+			out = append(out, Connection{Name: p.Name, Label: p.Label, Brand: p.brand()})
 		}
 	}
 
@@ -276,6 +290,8 @@ func (s *Service) Delete(ctx context.Context, name string) error {
 type Connection struct {
 	Name  string `json:"name"`
 	Label string `json:"label"`
+	// Brand is whose logo belongs to it: "github", "google" or nothing.
+	Brand string `json:"brand"`
 	// Account is empty if there is none.
 	Account   string `json:"account"`
 	Connected bool   `json:"connected"`
@@ -295,7 +311,7 @@ func (s *Service) Connections(ctx context.Context, user string) ([]Connection, e
 
 	out := []Connection{}
 	for _, p := range all {
-		c := Connection{Name: p.Name, Label: p.Label}
+		c := Connection{Name: p.Name, Label: p.Label, Brand: p.brand()}
 		for _, id := range mine {
 			if id.Provider == p.Name {
 				c.Account, c.Connected = id.Label, true
@@ -329,24 +345,41 @@ func (s *Service) Connect(ctx context.Context, user string, id Identity) error {
 	return s.store.AddIdentity(ctx, user, id)
 }
 
-// Disconnect ends that, unless it is the only way to sign in.
-func (s *Service) Disconnect(ctx context.Context, user *users.User, provider string) error {
+// Usable says whether a user can sign in with a provider that is on, without
+// this one.
+func (s *Service) Usable(ctx context.Context, user, without string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	mine, err := s.store.Identities(ctx, user.ID)
+	return s.usable(ctx, user, without)
+}
+
+func (s *Service) usable(ctx context.Context, user, without string) (bool, error) {
+	mine, err := s.store.Identities(ctx, user)
+	if err != nil {
+		return false, err
+	}
+
+	return slices.ContainsFunc(mine, func(id Identity) bool {
+		return id.Provider != without && slices.Contains(s.used, id.Provider)
+	}), nil
+}
+
+// Disconnect ends that, unless it is the only way to sign in. password says
+// whether the user can do it with one.
+func (s *Service) Disconnect(ctx context.Context, user, provider string, password bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	others, err := s.usable(ctx, user, provider)
 	if err != nil {
 		return err
 	}
-
-	others := slices.ContainsFunc(mine, func(id Identity) bool {
-		return id.Provider != provider && slices.Contains(s.used, id.Provider)
-	})
-	if !others && !user.HasPassword() {
+	if !others && !password {
 		return ErrOnlyWay
 	}
 
-	return s.store.DeleteIdentity(ctx, user.ID, provider)
+	return s.store.DeleteIdentity(ctx, user, provider)
 }
 
 // SignUp makes an account for an identity. Without a password, as the

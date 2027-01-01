@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{.Title}}</title>
+<style>
+:root { color-scheme: light dark; supported-color-schemes: light dark; }
+@media (prefers-color-scheme: dark) {
+  .page { background: #191919 !important; }
+  .card { background: #212121 !important; border-color: #3a3a3a !important; }
+  .box { background: #2b2b2b !important; border-color: #3a3a3a !important; }
+  .text { color: #ededed !important; }
+  .muted { color: #b0b0b0 !important; }
+  .link { color: #a2bcff !important; }
+}
+@media (max-width: 480px) { .pad { padding-left: 24px !important; padding-right: 24px !important; } }
+</style>
+</head>
+<body class="page" style="margin:0;padding:0;background:#f5f5f5;">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">{{range .Lines}}{{.}} {{end}}</div>
+<table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f5f5f5;">
+<tr><td align="center" style="padding:40px 16px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <tr><td style="padding:0 0 20px 0;">
+    <a href="{{.Home}}" class="text" style="color:#161616;text-decoration:none;font-size:16px;line-height:28px;font-weight:600;"><img src="{{.Home}}/icon.png" width="24" height="24" alt="" style="border:0;border-radius:6px;background:#191919;padding:4px;vertical-align:middle;margin-right:10px;"><span style="vertical-align:middle;">{{.Server}}</span></a>
+  </td></tr>
+  <tr><td class="card pad" style="background:#ffffff;border:1px solid #dddddd;border-radius:10px;padding:36px 40px;">
+    <h1 class="text" style="margin:0 0 16px 0;color:#161616;font-size:22px;line-height:28px;font-weight:600;letter-spacing:-0.3px;">{{.Title}}</h1>
+    {{range .Lines}}<p class="text" style="margin:0 0 16px 0;color:#161616;font-size:15px;line-height:24px;">{{.}}</p>
+    {{end}}{{if .Value}}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;"><tr><td class="box" style="background:#f7f7f7;border:1px solid #e5e5e5;border-radius:6px;padding:12px 16px;">
+      <span class="muted" style="display:block;color:#5c5c5c;font-size:13px;line-height:20px;">{{.Name}}</span>
+      <span class="text" style="color:#161616;font-size:16px;line-height:24px;font-weight:600;word-break:break-all;">{{.Value}}</span>
+    </td></tr></table>
+    {{end}}{{if .Link}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px 0;"><tr><td bgcolor="#3b5cf6" style="background:#3b5cf6;border-radius:6px;">
+      <a href="{{.Link}}" style="display:inline-block;padding:11px 20px;color:#ffffff;font-size:15px;line-height:20px;font-weight:600;text-decoration:none;">{{.Button}}</a>
+    </td></tr></table>
+    {{end}}{{range .Notes}}<p class="muted" style="margin:0 0 12px 0;color:#5c5c5c;font-size:13px;line-height:20px;">{{.}}</p>
+    {{end}}{{if .Link}}<p class="muted" style="margin:0;color:#5c5c5c;font-size:13px;line-height:20px;">If the button doesn't work, open this address:<br><a href="{{.Link}}" class="link" style="color:#3250df;word-break:break-all;">{{.Link}}</a></p>
+    {{end}}
+  </td></tr>
+  <tr><td class="muted" style="padding:20px 0 0 0;color:#5c5c5c;font-size:13px;line-height:20px;">Sent by <a href="{{.Home}}" class="muted" style="color:#5c5c5c;">{{.Server}}</a>, because of something that was done there with this address.</td></tr>
+  </table>
+</td></tr>
+</table>
+</body>
+</html>

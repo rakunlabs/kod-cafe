@@ -25,6 +25,9 @@ func (s Settings) sendSMTP(ctx context.Context, m Message) error {
 	mail.Subject(m.Subject)
 	mail.SetGenHeader("Auto-Submitted", "auto-generated")
 	mail.SetBodyString(gomail.TypeTextPlain, m.Text)
+	if m.HTML != "" {
+		mail.AddAlternativeString(gomail.TypeTextHTML, m.HTML)
+	}
 
 	options := []gomail.Option{gomail.WithPort(s.Port), gomail.WithTimeout(timeout)}
 	switch s.Security {

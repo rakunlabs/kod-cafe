@@ -5,6 +5,7 @@
   import Field from '@/lib/Field.svelte';
   import Notice from '@/lib/Notice.svelte';
   import Page from '@/lib/Page.svelte';
+  import Passwords from '@/lib/Passwords.svelte';
 
   type Provider = { name: string; label: string; kind: string; issuer: string; client_id: string; secret_in_body: boolean; enabled: boolean; signup: boolean; domains: string[]; callback: string };
   const kinds = {
@@ -105,7 +106,7 @@
   </form>
 {/snippet}
 
-<Page title="Sign-in providers" text="People can sign in with an account that they have somewhere else.">
+<Page title="Sign-in" text="People can sign in with an account that they have somewhere else, or with a username and a password.">
   {#snippet actions()}
     {#if list && !adding}<button class="btn btn-main" onclick={add}>Add provider</button>{/if}
   {/snippet}
@@ -130,6 +131,7 @@
       {/each}
     </ul>
   {:else if list && !adding}
-    <p class="max-w-[60ch] text-muted">There is none yet, so people sign in with a username and a password.</p>
+    <p class="max-w-[60ch] text-muted">There is no provider yet.</p>
   {/if}
+  <Passwords />
 </Page>

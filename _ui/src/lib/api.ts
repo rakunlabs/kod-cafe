@@ -41,11 +41,13 @@ export function said(e: unknown) {
   return text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? '' : '.');
 }
 
-export type Connection = { name: string; label: string; account: string; connected: boolean };
+export type Connection = { name: string; label: string; brand: string; account: string; connected: boolean };
 export type Info = {
   name: string;
   version: string;
   signup: '' | 'open' | 'mail';
+  /** Hidden is only at /login/password. */
+  password: 'shown' | 'hidden' | 'off';
   first: boolean;
   mail: boolean;
   providers: Connection[];

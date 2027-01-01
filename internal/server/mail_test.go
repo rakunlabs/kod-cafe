@@ -17,7 +17,7 @@ import (
 var linkIn = regexp.MustCompile(`https?://\S+#\S+`)
 
 func TestMail(t *testing.T) {
-	type sent struct{ To, Subject, Text string }
+	type sent struct{ To, Subject, Text, HTML string }
 	mails := make(chan sent, 20)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var one sent
@@ -36,7 +36,13 @@ func TestMail(t *testing.T) {
 				t.Fatalf("mail for %s, want %s", one.To, to)
 			}
 
-			return linkIn.FindString(one.Text), one.Text
+			link := linkIn.FindString(one.Text)
+			title, _, _ := strings.Cut(one.Text, "\n")
+			if !strings.Contains(one.HTML, `href="`+link) || !strings.Contains(one.HTML, title) {
+				t.Fatalf("the page is another one: %s", one.HTML)
+			}
+
+			return link, one.Text
 		case <-time.After(5 * time.Second):
 			t.Fatalf("no mail for %s", to)
 
@@ -51,7 +57,6 @@ func TestMail(t *testing.T) {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	type body = map[string]any
 	token := func(link string) string {
 		_, secret, _ := strings.Cut(link, "#")
 
@@ -119,7 +124,7 @@ func TestMail(t *testing.T) {
 	none()
 	a.does(a.browser(), post, "/forgot", email("carol@x.example"), http.StatusNoContent, "")
 	link, text := next("Carol@x.example")
-	if !strings.Contains(text, "Your username is carol") {
+	if !strings.Contains(text, "Username: carol") {
 		t.Fatalf("mail: %s", text)
 	}
 	other := a.browser()

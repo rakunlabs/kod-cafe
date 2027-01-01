@@ -12,6 +12,7 @@ import (
 	"github.com/rakunlabs/ada"
 	"github.com/rakunlabs/ada/middleware/auth"
 	"github.com/rakunlabs/ada/middleware/auth/authz"
+	"github.com/rakunlabs/ada/middleware/auth/identity"
 	"github.com/rakunlabs/ada/middleware/auth/oauthserver"
 	mencoding "github.com/rakunlabs/ada/middleware/encoding"
 	mlog "github.com/rakunlabs/ada/middleware/log"
@@ -26,6 +27,7 @@ import (
 	"github.com/rakunlabs/kod-cafe/internal/relays"
 	"github.com/rakunlabs/kod-cafe/internal/rooms"
 	"github.com/rakunlabs/kod-cafe/internal/seal"
+	"github.com/rakunlabs/kod-cafe/internal/second"
 	"github.com/rakunlabs/kod-cafe/internal/store"
 	"github.com/rakunlabs/kod-cafe/internal/ticket"
 )
@@ -44,6 +46,7 @@ const (
 type Server struct {
 	kit       *authkit.Kit
 	providers *providers.Service
+	pages     *web
 	mux       *ada.Server
 	addr      string
 }
@@ -76,11 +79,13 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 
 	kit, err := authkit.New(ctx, authkit.Config{
 		ExternalURL: external,
+		LocalStep:   func(w http.ResponseWriter, r *http.Request, id *identity.Identity) bool { return pages.step(w, r, id) },
 		Login:       auth.Config{UI: auth.UIConfig{ExternalFolder: true}},
 		Users: users.Config{
 			Signup:          cfg.Signup,
 			SignupElsewhere: mails.Enabled,
 			PasswordChanged: func(w http.ResponseWriter, r *http.Request, id string) { pages.again(w, r, id) },
+			CanSignIn:       func(ctx context.Context, u *users.User) bool { return pages.canSignIn(ctx, u, "") },
 			Bootstrap:       cfg.Admin,
 		},
 		OAuth: authkit.OAuth{
@@ -109,6 +114,12 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 	pages = &web{
 		kit: kit, box: box, relays: control, mail: mails, limit: limiter, users: st,
 		external: external, name: nameOf(external), signup: cfg.Signup,
+		second: second.New(st, box, kit.Guard), passwordsForced: cfg.PasswordLogin,
+	}
+	if err := pages.loadPasswords(ctx); err != nil {
+		_ = kit.Close()
+
+		return nil, fmt.Errorf("passwords; %w", err)
 	}
 	pages.providers, err = providers.New(ctx, st, kit.Users, box, kit.Auth.Registry(), external, pages)
 	if err != nil {
@@ -150,7 +161,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 		return nil, err
 	}
 
-	return &Server{kit: kit, providers: pages.providers, mux: mux, addr: cfg.Server.Host + ":" + cfg.Server.Port}, nil
+	return &Server{kit: kit, providers: pages.providers, pages: pages, mux: mux, addr: cfg.Server.Host + ":" + cfg.Server.Port}, nil
 }
 
 // ServeHTTP answers one request.

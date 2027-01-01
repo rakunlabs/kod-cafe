@@ -41,6 +41,10 @@ type Config struct {
 	// Signup lets everybody make an account.
 	Signup bool `cfg:"signup"`
 
+	// PasswordLogin brings the sign-in with a password back, whatever is set
+	// on the page. For administrators who can't get in any more.
+	PasswordLogin bool `cfg:"password_login"`
+
 	// Admin is created when there are no users yet. Without it, the first
 	// one who signs up becomes the administrator.
 	Admin users.Bootstrap `cfg:"admin"`

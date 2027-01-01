@@ -64,6 +64,9 @@ type Config struct {
 	// admin's password is refused.
 	ExternalLogin bool `cfg:"external_login"`
 
+	// CanSignIn replaces both the password and ExternalLogin in that rule.
+	CanSignIn func(ctx context.Context, u *User) bool `cfg:"-" json:"-"`
+
 	// Hasher hashes passwords. Defaults to password.New() (PBKDF2).
 	Hasher password.Hasher `cfg:"-" json:"-"`
 
@@ -509,7 +512,7 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Us
 		return nil, err
 	}
 
-	wasAdmin := s.activeAdmin(u)
+	wasAdmin := s.activeAdmin(ctx, u)
 
 	if req.Username != nil {
 		if u.Username, err = s.validUsername(*req.Username); err != nil {
@@ -547,7 +550,7 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Us
 		u.SignedOutAt = s.cfg.Now()
 	}
 
-	if wasAdmin && !s.activeAdmin(u) {
+	if wasAdmin && !s.activeAdmin(ctx, u) {
 		if err := s.keepAnAdmin(ctx, u.ID); err != nil {
 			return nil, err
 		}
@@ -572,7 +575,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		return err
 	}
 
-	if s.activeAdmin(u) {
+	if s.activeAdmin(ctx, u) {
 		if err := s.keepAnAdmin(ctx, u.ID); err != nil {
 			return err
 		}
@@ -645,11 +648,11 @@ func (s *Service) mayGrant(actor *identity.Identity, roles []string) bool {
 	return true
 }
 
-// mayManage reports whether actor may change the roles, password, status or
+// MayManage reports whether actor may change the roles, password, status or
 // identity of target. Accounts holding permissions the actor lacks (an
 // administrator, seen from a user manager) are off limits: resetting their
 // password is taking them over.
-func (s *Service) mayManage(actor *identity.Identity, target *User) bool {
+func (s *Service) MayManage(actor *identity.Identity, target *User) bool {
 	return s.mayGrant(actor, target.Roles)
 }
 
@@ -676,7 +679,7 @@ func (s *Service) UpdateAs(ctx context.Context, actor *identity.Identity, id str
 		return nil, err
 	}
 
-	if !s.mayManage(actor, u) {
+	if !s.MayManage(actor, u) {
 		return nil, fmt.Errorf("%w: this account has permissions you do not have", ErrForbidden)
 	}
 	if req.Roles != nil && !s.mayGrant(actor, *req.Roles) {
@@ -693,7 +696,7 @@ func (s *Service) DeleteAs(ctx context.Context, actor *identity.Identity, id str
 		return err
 	}
 
-	if !s.mayManage(actor, u) {
+	if !s.MayManage(actor, u) {
 		return fmt.Errorf("%w: this account has permissions you do not have", ErrForbidden)
 	}
 
@@ -704,8 +707,15 @@ func (s *Service) DeleteAs(ctx context.Context, actor *identity.Identity, id str
 // administrable: enabled, holding the admin role, and able to sign in. An
 // admin without a password counts only when Config.ExternalLogin says users
 // can sign in some other way (SSO).
-func (s *Service) activeAdmin(u *User) bool {
-	return !u.Disabled && slices.Contains(u.Roles, s.cfg.AdminRole) && (u.HasPassword() || s.cfg.ExternalLogin)
+func (s *Service) activeAdmin(ctx context.Context, u *User) bool {
+	if u.Disabled || !slices.Contains(u.Roles, s.cfg.AdminRole) {
+		return false
+	}
+	if s.cfg.CanSignIn != nil {
+		return s.cfg.CanSignIn(ctx, u)
+	}
+
+	return u.HasPassword() || s.cfg.ExternalLogin
 }
 
 // keepAnAdmin refuses when no other enabled administrator exists.
@@ -716,7 +726,7 @@ func (s *Service) keepAnAdmin(ctx context.Context, exceptID string) error {
 	}
 
 	for _, other := range all {
-		if other.ID != exceptID && s.activeAdmin(other) {
+		if other.ID != exceptID && s.activeAdmin(ctx, other) {
 			return nil
 		}
 	}
