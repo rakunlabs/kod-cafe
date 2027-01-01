@@ -70,13 +70,9 @@ type Config struct {
 	// "{base}api/account". "-" disables it.
 	AccountPath string `cfg:"account_path"`
 
-	// AdminPath is where user management lives: the JSON API at AdminPath
-	// and the built-in page at AdminPath + "/ui/". Default
-	// "{base}api/admin/users". "-" disables both.
+	// AdminPath is where user management lives: the JSON API. Default
+	// "{base}api/admin/users". "-" disables it.
 	AdminPath string `cfg:"admin_path"`
-
-	// DisableAdminUI keeps the user-management API but not its page.
-	DisableAdminUI bool `cfg:"disable_admin_ui"`
 
 	// OAuth turns on the authorization server for MCP and CLI clients.
 	OAuth OAuth `cfg:"oauth"`
@@ -317,10 +313,6 @@ func (k *Kit) Mount(mux auth.Mux) {
 
 	if p := k.path(k.cfg.AdminPath, "api/admin/users"); p != "" {
 		k.Users.MountAdmin(mux, p, k.API()...)
-
-		if !k.cfg.DisableAdminUI {
-			k.Users.MountAdminUI(mux, p+"/ui", users.UIOptions{API: "..", AccountAPI: relative(p+"/ui/", account)}, k.Browser()...)
-		}
 	}
 }
 
@@ -368,35 +360,6 @@ func (k *Kit) RequirePermission(perm string) func(http.Handler) http.Handler {
 // RequireRole guards a route by role (any of them).
 func (k *Kit) RequireRole(roles ...string) func(http.Handler) http.Handler {
 	return authz.RequireAnyRole(roles...)
-}
-
-// relative returns target as a path relative to the page at from (both
-// absolute mux paths, from ending in "/"), so links survive a proxy that
-// strips a path prefix. An empty target stays empty.
-func relative(from, target string) string {
-	if target == "" {
-		return ""
-	}
-
-	a := strings.Split(strings.Trim(from, "/"), "/")
-	b := strings.Split(strings.Trim(target, "/"), "/")
-
-	i := 0
-	for i < len(a) && i < len(b) && a[i] == b[i] {
-		i++
-	}
-
-	parts := make([]string, 0, len(a)-i+len(b)-i)
-	for range a[i:] {
-		parts = append(parts, "..")
-	}
-	parts = append(parts, b[i:]...)
-
-	if len(parts) == 0 {
-		return "."
-	}
-
-	return strings.Join(parts, "/")
 }
 
 func firstNonEmpty(v ...string) string {

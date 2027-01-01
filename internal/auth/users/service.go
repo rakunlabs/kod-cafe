@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +45,10 @@ type Config struct {
 	// SignupElsewhere says that people sign up on another page now, such as
 	// one that checks their email. The first user still signs up here.
 	SignupElsewhere func() bool `cfg:"-" json:"-"`
+
+	// PasswordChanged starts a new session for a user who has changed the own
+	// password, and answers. With it, that ends all others.
+	PasswordChanged func(w http.ResponseWriter, r *http.Request, userID string) `cfg:"-" json:"-"`
 
 	// FirstUserSignup opens signup only while there are no users, and makes
 	// that first user an administrator. On by default unless Bootstrap is
@@ -223,7 +228,7 @@ func (s *Service) SignupOpen(ctx context.Context) bool {
 
 // Permissions returns the permissions granted by roles.
 func (s *Service) Permissions(roles []string) []string {
-	var out []string
+	out := []string{}
 
 	for _, name := range roles {
 		for _, p := range s.roles[name].Permissions {
@@ -597,8 +602,29 @@ func (s *Service) ChangePassword(ctx context.Context, id, current, next string) 
 		return err
 	}
 	u.UpdatedAt = s.cfg.Now()
+	if s.cfg.PasswordChanged != nil {
+		u.SignedOutAt = u.UpdatedAt
+	}
 
 	return s.store.UpdateUser(ctx, u)
+}
+
+// SignOut ends all sessions and tokens of a user.
+func (s *Service) SignOut(ctx context.Context, id string) (*User, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	u, err := s.store.GetUser(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	u.SignedOutAt = s.cfg.Now()
+
+	if err := s.store.UpdateUser(ctx, u); err != nil {
+		return nil, err
+	}
+
+	return u, nil
 }
 
 // ErrForbidden refuses a change the acting user may not make.

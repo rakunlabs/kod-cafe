@@ -143,6 +143,23 @@ func (s *Service) load(ctx context.Context) error {
 // All returns the providers, also those that are off.
 func (s *Service) All(ctx context.Context) ([]Provider, error) { return s.store.Providers(ctx) }
 
+// Offered returns those on the sign-in page.
+func (s *Service) Offered(ctx context.Context) ([]Connection, error) {
+	all, err := s.store.Providers(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := []Connection{}
+	for _, p := range all {
+		if p.Enabled {
+			out = append(out, Connection{Name: p.Name, Label: p.Label})
+		}
+	}
+
+	return out, nil
+}
+
 // Get returns one.
 func (s *Service) Get(ctx context.Context, name string) (*Provider, error) {
 	all, err := s.store.Providers(ctx)
@@ -171,9 +188,8 @@ func invalid(format string, args ...any) error {
 
 // Add sets up a provider. The secret is not sealed yet.
 func (s *Service) Add(ctx context.Context, p Provider) error {
-	// The login page has these itself.
-	if !validName.MatchString(p.Name) || slices.Contains([]string{"local", "signup", "forgot"}, p.Name) {
-		return invalid("the name can have up to 32 small letters, digits and -, and can't be local, signup or forgot")
+	if !validName.MatchString(p.Name) || p.Name == "local" {
+		return invalid("the name can have up to 32 small letters, digits and -, and can't be local")
 	}
 	if p.Kind == GitHub && p.Issuer == "" {
 		p.Issuer = githubURL
@@ -258,11 +274,11 @@ func (s *Service) Delete(ctx context.Context, name string) error {
 
 // Connection is a provider as one user sees it.
 type Connection struct {
-	Name  string
-	Label string
+	Name  string `json:"name"`
+	Label string `json:"label"`
 	// Account is empty if there is none.
-	Account   string
-	Connected bool
+	Account   string `json:"account"`
+	Connected bool   `json:"connected"`
 }
 
 // Connections returns what a user has connected, and could connect.
@@ -277,7 +293,7 @@ func (s *Service) Connections(ctx context.Context, user string) ([]Connection, e
 		return nil, err
 	}
 
-	var out []Connection
+	out := []Connection{}
 	for _, p := range all {
 		c := Connection{Name: p.Name, Label: p.Label}
 		for _, id := range mine {

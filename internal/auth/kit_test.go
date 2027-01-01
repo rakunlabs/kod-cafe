@@ -133,16 +133,6 @@ func TestKit(t *testing.T) {
 		t.Fatalf("create analyst: %d", resp.StatusCode)
 	}
 
-	// The admin page is served to the admin.
-	resp, err = browser.Get(ts.URL + "/api/admin/users/ui/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("admin ui: %d", resp.StatusCode)
-	}
-
 	// The analyst signs in and may read reports but not manage users.
 	jar2, _ := cookiejar.New(nil)
 	analyst := &http.Client{Jar: jar2, CheckRedirect: browser.CheckRedirect}

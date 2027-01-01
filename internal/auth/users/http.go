@@ -337,6 +337,12 @@ func (s *Service) handleSelfPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.cfg.PasswordChanged != nil {
+		s.cfg.PasswordChanged(w, r, u.ID)
+
+		return
+	}
+
 	w.WriteHeader(http.StatusNoContent)
 }
 

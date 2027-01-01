@@ -36,9 +36,26 @@ type Flow interface {
 	// Back answers when somebody has signed in at a provider. signup says
 	// whether a new account is allowed.
 	Back(w http.ResponseWriter, r *http.Request, id Identity, claims Claims, signup bool)
-	// Fail shows a message.
-	Fail(w http.ResponseWriter, status int, message string)
+	// Fail leads to a page that says what went wrong.
+	Fail(w http.ResponseWriter, r *http.Request, provider string, why Problem)
 }
+
+// Problem is why somebody could not sign in.
+type Problem string
+
+const (
+	ProblemDown      Problem = "down"
+	ProblemCancelled Problem = "cancelled"
+	ProblemLate      Problem = "late"
+	ProblemBusy      Problem = "busy"
+	ProblemDomain    Problem = "domain"
+	ProblemFailed    Problem = "failed"
+	// These are for who has signed in there, but can't here.
+	ProblemNoAccount Problem = "no_account"
+	ProblemDisabled  Problem = "disabled"
+	ProblemTaken     Problem = "taken"
+	ProblemSignedOut Problem = "signed_out"
+)
 
 // Claims is what else a provider says about somebody.
 type Claims struct {
@@ -77,7 +94,7 @@ func (l *login) Login(w http.ResponseWriter, r *http.Request) (*identity.Identit
 	protocol, err := l.connected(r.Context())
 	if err != nil {
 		slog.ErrorContext(r.Context(), "connect to provider", "provider", l.provider.Name, "error", err)
-		flow.Fail(w, http.StatusBadGateway, l.provider.Label+" can't be reached right now. Try again later.")
+		flow.Fail(w, r, l.provider.Name, ProblemDown)
 
 		return nil, strategy.OutcomeFailed, nil
 	}
@@ -95,7 +112,7 @@ func (l *login) Login(w http.ResponseWriter, r *http.Request) (*identity.Identit
 	if held.failed() {
 		slog.WarnContext(r.Context(), "sign in with provider", "provider", l.provider.Name, "status", held.status,
 			"answer", strings.TrimSpace(held.body.String()))
-		flow.Fail(w, held.status, l.message(held))
+		flow.Fail(w, r, l.provider.Name, held.problem())
 
 		return nil, strategy.OutcomeFailed, nil
 	}
@@ -103,9 +120,9 @@ func (l *login) Login(w http.ResponseWriter, r *http.Request) (*identity.Identit
 		return nil, outcome, nil
 	}
 
-	id, claims, err := l.read(found)
-	if err != nil {
-		flow.Fail(w, http.StatusForbidden, err.Error())
+	id, claims, problem := l.read(found)
+	if problem != "" {
+		flow.Fail(w, r, l.provider.Name, problem)
 
 		return nil, strategy.OutcomeFailed, nil
 	}
@@ -116,12 +133,12 @@ func (l *login) Login(w http.ResponseWriter, r *http.Request) (*identity.Identit
 	return nil, strategy.OutcomePending, nil
 }
 
-func (l *login) read(found *identity.Identity) (Identity, Claims, error) {
+func (l *login) read(found *identity.Identity) (Identity, Claims, Problem) {
 	// ada takes the email address if there is no subject, but that can
 	// belong to somebody else one day.
 	subject, _ := found.Claims["sub"].(string)
 	if subject == "" {
-		return Identity{}, Claims{}, errors.New(l.provider.Label + " didn't say who you are.")
+		return Identity{}, Claims{}, ProblemFailed
 	}
 
 	var claims Claims
@@ -133,7 +150,7 @@ func (l *login) read(found *identity.Identity) (Identity, Claims, error) {
 	if len(l.provider.Domains) > 0 {
 		_, domain, _ := strings.Cut(claims.Email, "@")
 		if !slices.Contains(l.provider.Domains, domain) {
-			return Identity{}, Claims{}, errors.New("Only some email addresses may sign in here, and yours is none of them.")
+			return Identity{}, Claims{}, ProblemDomain
 		}
 	}
 
@@ -144,25 +161,7 @@ func (l *login) read(found *identity.Identity) (Identity, Claims, error) {
 		}
 	}
 
-	return Identity{Provider: l.provider.Name, Subject: subject, Label: label}, claims, nil
-}
-
-func (l *login) message(held *holder) string {
-	var answer struct {
-		Error string `json:"error"`
-	}
-	_ = json.Unmarshal(held.body.Bytes(), &answer)
-
-	switch {
-	case answer.Error == "authorization_denied":
-		return "You were not signed in, because it was cancelled at " + l.provider.Label + "."
-	case answer.Error == "state_invalid":
-		return "This took too long, or was started somewhere else. Try again."
-	case held.status == http.StatusTooManyRequests:
-		return "Too many people are signing in right now. Try again in a few minutes."
-	default:
-		return "Signing in with " + l.provider.Label + " didn't work. Try again, or tell the administrator."
-	}
+	return Identity{Provider: l.provider.Name, Subject: subject, Label: label}, claims, ""
 }
 
 func (l *login) connected(ctx context.Context) (*oauth2.Strategy, error) {
@@ -253,4 +252,22 @@ func (h *holder) Write(b []byte) (int, error) {
 	}
 
 	return h.ResponseWriter.Write(b)
+}
+
+func (h *holder) problem() Problem {
+	var answer struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(h.body.Bytes(), &answer)
+
+	switch {
+	case answer.Error == "authorization_denied":
+		return ProblemCancelled
+	case answer.Error == "state_invalid":
+		return ProblemLate
+	case h.status == http.StatusTooManyRequests:
+		return ProblemBusy
+	default:
+		return ProblemFailed
+	}
 }

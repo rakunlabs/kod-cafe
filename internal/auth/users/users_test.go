@@ -254,7 +254,6 @@ func TestAdminAPI(t *testing.T) {
 	mux := testMux{http.NewServeMux()}
 	s.MountAdmin(mux, "/admin/users", as)
 	s.MountSelf(mux, "/account", as)
-	s.MountAdminUI(mux, "/admin/users/ui", users.UIOptions{API: "/admin/users", AccountAPI: "/account"}, as)
 
 	do := func(user, method, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -304,15 +303,6 @@ func TestAdminAPI(t *testing.T) {
 
 	if rec := do(ed.ID, http.MethodPost, "/account/password", `{"current":"longenough","password":"evenlongerone"}`); rec.Code != http.StatusNoContent {
 		t.Fatalf("change password: %d %s", rec.Code, rec.Body.String())
-	}
-
-	rec = do(ed.ID, http.MethodGet, "/admin/users/ui/", "")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `content="/admin/users"`) || rec.Header().Get("X-Frame-Options") != "DENY" {
-		t.Fatalf("ui: %d", rec.Code)
-	}
-
-	if rec := do("nobody", http.MethodGet, "/admin/users/ui/", ""); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("ui anonymous: %d", rec.Code)
 	}
 }
 

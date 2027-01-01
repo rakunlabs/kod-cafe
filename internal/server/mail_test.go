@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,7 +14,7 @@ import (
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
 )
 
-var linkIn = regexp.MustCompile(`https?://\S+token=\S+`)
+var linkIn = regexp.MustCompile(`https?://\S+#\S+`)
 
 func TestMail(t *testing.T) {
 	type sent struct{ To, Subject, Text string }
@@ -50,81 +51,86 @@ func TestMail(t *testing.T) {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+	type body = map[string]any
 	token := func(link string) string {
-		address, _ := url.Parse(link)
+		_, secret, _ := strings.Cut(link, "#")
 
-		return address.Query().Get("token")
+		return secret
 	}
+	email := func(address string) body { return body{"email": address} }
 
 	// Off at first: people sign up on the login page.
 	ada, adaRefresh := a.signIn("ada")
-	a.see(a.browser(), get, "/signup", nil, http.StatusNotFound, "/signup", "not possible")
-	a.see(a.browser(), get, "/forgot", nil, http.StatusNotFound, "/forgot", "no mails")
+	a.does(a.browser(), get, "/info", nil, http.StatusOK, `"signup":"open"`)
+	a.does(a.browser(), post, "/signup", email("x@x.example"), http.StatusNotFound, "not possible")
+	a.does(a.browser(), post, "/forgot", email("x@x.example"), http.StatusNotFound, "no mails")
 
 	admin, bob := a.admin(), a.browser()
 	a.signUp(bob, "bob")
-	form := url.Values{
-		"enabled": {"on"}, "provider": {"nightmail"}, "from": {"kod@x.example"}, "from_name": {"kod"},
-		"url": {ts.URL}, "key": {"nm_key"}, "security": {"starttls"}, "port": {"587"},
+	form := body{
+		"enabled": true, "provider": "nightmail", "from": "kod@x.example", "from_name": "kod",
+		"url": ts.URL, "key": "nm_key", "security": "starttls", "port": 587,
 	}
-	a.see(bob, get, "/admin/mail", nil, http.StatusForbidden, "/admin/mail", "")
-	a.see(bob, post, "/admin/mail", form, http.StatusForbidden, "/admin/mail", "")
-	a.see(admin, post, "/admin/mail", url.Values{"provider": {"smtp"}, "from": {"x"}}, http.StatusBadRequest, "/admin/mail", "Not saved")
-	page := a.see(admin, post, "/admin/mail", form, http.StatusOK, "/admin/mail", `placeholder="Unchanged"`)
-	if strings.Contains(page, "nm_key") {
+	a.does(bob, get, "/admin/mail", nil, http.StatusForbidden, "")
+	a.does(bob, http.MethodPut, "/admin/mail", form, http.StatusForbidden, "")
+	a.does(admin, http.MethodPut, "/admin/mail", body{"provider": "smtp", "from": "x"}, http.StatusBadRequest, "Not saved")
+	a.does(admin, http.MethodPut, "/admin/mail", form, http.StatusNoContent, "")
+	if out := a.does(admin, get, "/admin/mail", nil, http.StatusOK, `"has_key":true`); strings.Contains(fmt.Sprint(out), "nm_key") {
 		t.Fatal("the page has the key")
 	}
-	a.see(admin, post, "/admin/mail/test", url.Values{"to": {"root@x.example"}}, http.StatusOK, "/admin/mail/test", "on its way")
+	a.does(admin, post, "/admin/mail/test", email("root@x.example"), http.StatusNoContent, "")
 	next("root@x.example")
 
 	// Now only with a link.
-	info := a.see(a.browser(), get, "/login/info", nil, http.StatusOK, "/login/info", "/login/pass/signup")
-	if strings.Contains(info, `"register"`) || !strings.Contains(info, "/login/pass/forgot") {
-		t.Fatalf("login page: %s", info)
-	}
+	a.does(a.browser(), get, "/info", nil, http.StatusOK, `"signup":"mail"`)
 	if status := a.signUp(a.browser(), "mallory"); status == http.StatusOK {
 		t.Fatal("signed up without a mail")
 	}
 	carol := a.browser()
-	a.see(carol, get, "/login/pass/signup", nil, http.StatusOK, "/signup", "Send link")
-	a.see(carol, post, "/signup", url.Values{"email": {"x"}}, http.StatusBadRequest, "/signup", "no email")
-	a.see(carol, post, "/signup", url.Values{"email": {"Carol@x.example"}}, http.StatusOK, "/signup", "Look into")
+	a.does(carol, post, "/signup", email("x"), http.StatusBadRequest, "no email")
+	a.does(carol, post, "/signup", body{"email": "Carol@x.example", "next": "/account?a=b"}, http.StatusNoContent, "")
 	link, _ := next("Carol@x.example")
-	a.see(carol, get, link, nil, http.StatusOK, "/signup/confirm", "Carol@x.example")
-	a.see(carol, get, link+"x", nil, http.StatusBadRequest, "/signup/confirm", "any more")
-	a.see(carol, get, "/reset?token="+token(link), nil, http.StatusBadRequest, "/reset", "any more")
-	with := func(name, password string) url.Values {
-		return url.Values{"token": {token(link)}, "username": {name}, "password": {password}}
+	if !strings.HasPrefix(link, a.url+"/signup/confirm#") {
+		t.Fatalf("link: %s", link)
 	}
-	a.see(carol, post, "/signup/confirm", with("bob", "long enough"), http.StatusConflict, "/signup/confirm", "Somebody else")
-	a.see(carol, post, "/signup/confirm", with("carol", "short"), http.StatusBadRequest, "/signup/confirm", "at least 8")
-	a.see(carol, post, "/signup/confirm", with("carol", ""), http.StatusBadRequest, "/signup/confirm", "missing")
-	a.see(carol, post, "/signup/confirm", with("carol", "long enough"), http.StatusOK, "/signup/confirm", "You are signed in")
-	a.see(carol, get, "/account", nil, http.StatusOK, "/account", "Carol@x.example")
-	a.see(a.browser(), post, "/signup/confirm", with("carol2", "long enough"), http.StatusConflict, "/signup/confirm", "already")
+	a.does(carol, post, "/signup/link", body{"token": token(link)}, http.StatusOK, "Carol@x.example")
+	a.does(carol, post, "/signup/link", body{"token": token(link) + "x"}, http.StatusGone, "any more")
+	a.does(carol, post, "/reset/link", body{"token": token(link)}, http.StatusGone, "any more")
+	with := func(name, password string) body {
+		return body{"token": token(link), "username": name, "password": password}
+	}
+	a.does(carol, post, "/signup/confirm", with("bob", "long enough"), http.StatusConflict, "Somebody else")
+	a.does(carol, post, "/signup/confirm", with("carol", "short"), http.StatusBadRequest, "at least 8")
+	a.does(carol, post, "/signup/confirm", with("carol", ""), http.StatusBadRequest, "missing")
+	a.does(carol, post, "/signup/confirm", with("carol", "long enough"), http.StatusOK, `"next":"/account?a=b"`)
+	if _, out := a.web(carol, get, "/api/account", nil); out["email"] != "Carol@x.example" {
+		t.Fatalf("account: %v", out)
+	}
+	a.does(a.browser(), post, "/signup/confirm", with("carol2", "long enough"), http.StatusConflict, "already")
 
-	// The page is the same for an address that has an account.
-	a.see(a.browser(), post, "/signup", url.Values{"email": {"carol@X.example"}}, http.StatusOK, "/signup", "Look into")
+	// The answer is the same for an address that has an account.
+	a.does(a.browser(), post, "/signup", email("carol@X.example"), http.StatusNoContent, "")
 	if link, text := next("carol@X.example"); link != "" || !strings.Contains(text, "carol") {
 		t.Fatalf("mail: %s", text)
 	}
 
 	// A new password, which ends all that is signed in.
-	a.see(a.browser(), post, "/forgot", url.Values{"email": {"nobody@x.example"}}, http.StatusOK, "/forgot", "Look into")
+	a.does(a.browser(), post, "/forgot", email("nobody@x.example"), http.StatusNoContent, "")
 	none()
-	a.see(a.browser(), post, "/forgot", url.Values{"email": {"carol@x.example"}}, http.StatusOK, "/forgot", "Look into")
+	a.does(a.browser(), post, "/forgot", email("carol@x.example"), http.StatusNoContent, "")
 	link, text := next("Carol@x.example")
 	if !strings.Contains(text, "Your username is carol") {
 		t.Fatalf("mail: %s", text)
 	}
 	other := a.browser()
-	a.see(other, get, link, nil, http.StatusOK, "/reset", `value="carol"`)
-	a.see(other, post, "/reset", url.Values{"token": {token(link)}, "password": {"short"}}, http.StatusBadRequest, "/reset", "at least 8")
+	a.does(other, post, "/reset/link", body{"token": token(link)}, http.StatusOK, `"username":"carol"`)
+	a.does(other, post, "/reset", with("", "short"), http.StatusBadRequest, "at least 8")
 	time.Sleep(2 * time.Millisecond)
-	a.see(other, post, "/reset", url.Values{"token": {token(link)}, "password": {"another one"}}, http.StatusOK, "/reset", "You are signed in")
-	a.see(other, get, "/account", nil, http.StatusOK, "/account", "<h1>carol</h1>")
-	a.see(carol, get, "/account", nil, http.StatusOK, "/login/", "")
-	a.see(a.browser(), get, link, nil, http.StatusBadRequest, "/reset", "any more")
+	a.does(other, post, "/reset", with("", "another one"), http.StatusOK, `"next":"/rooms"`)
+	if a.name(other) != "carol" || a.name(carol) != "" {
+		t.Fatalf("signed in: %q %q", a.name(other), a.name(carol))
+	}
+	a.does(a.browser(), post, "/reset/link", body{"token": token(link)}, http.StatusGone, "any more")
 
 	// The same goes for kod.
 	word := "yet another"
@@ -132,37 +138,27 @@ func TestMail(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.want(http.StatusUnauthorized, ada, http.MethodGet, "/me", nil)
-	resp, err := http.PostForm(a.url+"/oauth/token", url.Values{
-		"grant_type": {"refresh_token"}, "refresh_token": {adaRefresh}, "client_id": {"kod"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode == http.StatusOK {
-		t.Fatal("kod is still signed in")
-	}
+	a.refused(adaRefresh)
 
 	// bob adds an address, which needs the password and the link.
-	ask := func(address, password string) url.Values {
-		return url.Values{"email": {address}, "password": {password}}
-	}
-	a.see(bob, post, "/account/email", ask("bob@x.example", "wrong"), http.StatusForbidden, "/account/email", "wrong")
+	ask := func(address, password string) body { return body{"email": address, "password": password} }
+	a.does(bob, post, "/email", ask("bob@x.example", "wrong"), http.StatusForbidden, "wrong")
 	none()
-	a.see(bob, post, "/account/email", ask("bob@x.example", "long enough"), http.StatusOK, "/account/email", "Look into")
+	a.does(bob, post, "/email", ask("bob@x.example", "long enough"), http.StatusNoContent, "")
 	link, _ = next("bob@x.example")
-	a.see(other, get, link, nil, http.StatusForbidden, "/account/email/confirm", "another account")
-	a.see(bob, get, link, nil, http.StatusOK, "/account/email/confirm", "Use it")
+	a.does(a.browser(), post, "/email/link", body{"token": token(link)}, http.StatusUnauthorized, "")
+	a.does(other, post, "/email/link", body{"token": token(link)}, http.StatusForbidden, "another account")
+	a.does(bob, post, "/email/link", body{"token": token(link)}, http.StatusOK, "bob@x.example")
 	if user, _ := a.srv.kit.Users.Store().GetUser(t.Context(), a.id("bob")); user.Email != "" {
 		t.Fatal("opening the link was enough")
 	}
-	a.see(bob, post, "/account/email/confirm", url.Values{"token": {token(link)}}, http.StatusOK, "/account", "bob@x.example")
-	a.see(bob, post, "/account/email", ask("carol@x.example", "long enough"), http.StatusOK, "/account/email", "Look into")
+	a.does(bob, post, "/email/confirm", body{"token": token(link)}, http.StatusNoContent, "")
+	a.does(bob, post, "/email", ask("carol@x.example", "long enough"), http.StatusNoContent, "")
 	link, _ = next("carol@x.example")
-	a.see(bob, post, "/account/email/confirm", url.Values{"token": {token(link)}}, http.StatusConflict, "/account/email/confirm", "Another account")
-	a.see(bob, post, "/account/email", ask("robert@x.example", "long enough"), http.StatusOK, "/account/email", "Look into")
+	a.does(bob, post, "/email/confirm", body{"token": token(link)}, http.StatusConflict, "Another account")
+	a.does(bob, post, "/email", ask("robert@x.example", "long enough"), http.StatusNoContent, "")
 	link, _ = next("robert@x.example")
-	a.see(bob, post, "/account/email/confirm", url.Values{"token": {token(link)}}, http.StatusOK, "/account", "robert@x.example")
+	a.does(bob, post, "/email/confirm", body{"token": token(link)}, http.StatusNoContent, "")
 	if _, text := next("bob@x.example"); !strings.Contains(text, "robert@x.example") {
 		t.Fatalf("mail: %s", text)
 	}
@@ -170,7 +166,7 @@ func TestMail(t *testing.T) {
 	// Nobody can fill the mailbox of somebody else, or make accounts without
 	// an end.
 	for range maxToOne + 1 {
-		a.see(a.browser(), post, "/signup", url.Values{"email": {"dave@x.example"}}, http.StatusOK, "/signup", "Look into")
+		a.does(a.browser(), post, "/signup", email("dave@x.example"), http.StatusNoContent, "")
 	}
 	for range maxToOne {
 		next("dave@x.example")
@@ -178,19 +174,35 @@ func TestMail(t *testing.T) {
 	none()
 	status := 0
 	for range maxAsked {
-		status, _, _ = a.open(a.browser(), post, "/forgot", url.Values{"email": {"nobody@x.example"}}, nil)
+		status, _ = a.web(a.browser(), post, "/api/web/forgot", email("nobody@x.example"))
 	}
 	if status != http.StatusTooManyRequests {
 		t.Fatalf("asked too often: %d", status)
 	}
 
 	// Off again.
-	form.Del("enabled")
-	a.see(admin, post, "/admin/mail", form, http.StatusOK, "/admin/mail", "")
+	form["enabled"] = false
+	a.does(admin, http.MethodPut, "/admin/mail", form, http.StatusNoContent, "")
 	for range maxAccounts {
 		status = a.signUp(a.browser(), "x")
 	}
 	if status != http.StatusTooManyRequests {
 		t.Fatalf("signed up too often: %d", status)
+	}
+}
+
+// refused makes sure that kod can't get a new token.
+func (a *app) refused(refresh string) {
+	a.t.Helper()
+
+	resp, err := http.PostForm(a.url+"/oauth/token", url.Values{
+		"grant_type": {"refresh_token"}, "refresh_token": {refresh}, "client_id": {"kod"},
+	})
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		a.t.Fatal("kod is still signed in")
 	}
 }

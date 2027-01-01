@@ -3,7 +3,6 @@ package server
 
 import (
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"github.com/rakunlabs/ada/middleware/auth"
 	"github.com/rakunlabs/ada/middleware/auth/authz"
 	"github.com/rakunlabs/ada/middleware/auth/oauthserver"
+	mencoding "github.com/rakunlabs/ada/middleware/encoding"
 	mlog "github.com/rakunlabs/ada/middleware/log"
 	mrecover "github.com/rakunlabs/ada/middleware/recover"
 
@@ -39,9 +39,6 @@ const (
 	// refreshTTL is how long kod stays signed in.
 	refreshTTL = 180 * 24 * time.Hour
 )
-
-//go:embed index.html
-var index []byte
 
 // Server is the whole application.
 type Server struct {
@@ -75,12 +72,15 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 		return nil, fmt.Errorf("limits; %w", err)
 	}
 
+	var pages *web
+
 	kit, err := authkit.New(ctx, authkit.Config{
 		ExternalURL: external,
-		Login:       auth.Config{UI: auth.UIConfig{Title: "kod"}},
+		Login:       auth.Config{UI: auth.UIConfig{ExternalFolder: true}},
 		Users: users.Config{
 			Signup:          cfg.Signup,
 			SignupElsewhere: mails.Enabled,
+			PasswordChanged: func(w http.ResponseWriter, r *http.Request, id string) { pages.again(w, r, id) },
 			Bootstrap:       cfg.Admin,
 		},
 		OAuth: authkit.OAuth{
@@ -90,6 +90,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 			Server: oauthserver.Config{
 				ServiceName:         "kod",
 				DisableRegistration: true,
+				ConsentURL:          "/authorize",
 				RefreshTTL:          refreshTTL,
 				Resources:           []string{external + apiPath},
 			},
@@ -105,19 +106,11 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 		return nil, err
 	}
 
-	web := &pages{
+	pages = &web{
 		kit: kit, box: box, relays: control, mail: mails, limit: limiter, users: st,
 		external: external, name: nameOf(external), signup: cfg.Signup,
 	}
-	for _, link := range web.links() {
-		if err := kit.Auth.Registry().Add(link); err != nil {
-			_ = kit.Close()
-
-			return nil, fmt.Errorf("sign-in page; %w", err)
-		}
-	}
-
-	web.providers, err = providers.New(ctx, st, kit.Users, box, kit.Auth.Registry(), external, web)
+	pages.providers, err = providers.New(ctx, st, kit.Users, box, kit.Auth.Registry(), external, pages)
 	if err != nil {
 		_ = kit.Close()
 
@@ -130,7 +123,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 	}
 
 	mux := ada.New()
-	mux.Use(mrecover.Middleware(), hideTokens, mlog.Middleware(), web.limitSignup)
+	mux.Use(mrecover.Middleware(), mlog.Middleware(), mencoding.Middleware(), pages.limitSignup)
 
 	mux.GET("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := st.Ping(r.Context()); err != nil {
@@ -141,21 +134,23 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	mux.GET("/", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
-		_, _ = w.Write(index)
-	})
 
 	kit.Mount(mux)
-	web.mount(mux)
+	pages.rooms = rooms.New(st, finder{kit.Users}, signer, external, addresses, control.Shut)
+	pages.mount(mux)
 
 	// Only tokens have the scope, so a web page can't use the session of a
 	// browser here.
 	guard := append(kit.API(), authz.RequireScope(scope))
-	newAPI(rooms.New(st, finder{kit.Users}, signer, external, addresses, control.Shut)).mount(mux, guard)
+	newAPI(pages.rooms).mount(mux, apiPath, guard)
 
-	return &Server{kit: kit, providers: web.providers, mux: mux, addr: cfg.Server.Host + ":" + cfg.Server.Port}, nil
+	if err := mountUI(mux); err != nil {
+		_ = kit.Close()
+
+		return nil, err
+	}
+
+	return &Server{kit: kit, providers: pages.providers, mux: mux, addr: cfg.Server.Host + ":" + cfg.Server.Port}, nil
 }
 
 // ServeHTTP answers one request.

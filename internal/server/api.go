@@ -25,7 +25,9 @@ func newAPI(service *rooms.Service) *api { return &api{rooms: service} }
 // means that there is nothing to say.
 type handler func(r *http.Request, me string) (any, error)
 
-func (a *api) mount(mux *ada.Server, guard []func(http.Handler) http.Handler) {
+// mount is called for kod, and again for the pages, which have another prefix
+// and want a session in place of a token. They need no tickets.
+func (a *api) mount(mux *ada.Server, prefix string, guard []func(http.Handler) http.Handler) {
 	for _, route := range []struct {
 		method, path string
 		do           handler
@@ -40,7 +42,10 @@ func (a *api) mount(mux *ada.Server, guard []func(http.Handler) http.Handler) {
 		{http.MethodDelete, "/rooms/{room}/blocked/{who}", a.change(rooms.ListBlocked, false)},
 		{http.MethodPost, "/tickets", a.ticket},
 	} {
-		mux.HandleWithMethod(route.method, apiPath+route.path, answer(route.do), guard...)
+		if prefix != apiPath && route.path == "/tickets" {
+			continue
+		}
+		mux.HandleWithMethod(route.method, prefix+route.path, answer(route.do), guard...)
 	}
 }
 

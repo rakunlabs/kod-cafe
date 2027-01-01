@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 	"time"
 
@@ -46,20 +45,21 @@ func TestRelays(t *testing.T) {
 	ada, _ := a.signIn("ada")
 	bob := a.browser()
 	a.signUp(bob, "bob")
-	a.see(bob, get, "/admin/rooms", nil, http.StatusForbidden, "/admin/rooms", "")
-	a.see(bob, post, "/admin/rooms/close", url.Values{"relay": {ts.URL}, "room": {"r1"}}, http.StatusForbidden, "/admin/rooms/close", "")
+	ending := func(room, account string) map[string]string {
+		return map[string]string{"relay": ts.URL, "room": room, "account": account}
+	}
+	a.does(bob, get, "/admin/rooms", nil, http.StatusForbidden, "")
+	a.does(bob, post, "/admin/rooms/close", ending("r1", ""), http.StatusForbidden, "")
 
 	admin := a.admin()
-	a.see(admin, get, "/admin/rooms", nil, http.StatusOK, "/admin/rooms", "2 guests · 3 min · 2.5 MB")
-	a.see(admin, get, "/admin/rooms", nil, http.StatusOK, "/admin/rooms", "&lt;ada&gt;")
-	a.see(admin, get, "/admin/rooms", nil, http.StatusOK, "/admin/rooms", "another admin key")
-	a.see(admin, post, "/admin/rooms/close", url.Values{"relay": {ts.URL}, "room": {"r1"}}, http.StatusOK, "/admin/rooms", "")
+	a.does(admin, get, "/admin/rooms", nil, http.StatusOK, `"bytes":2500000`)
+	a.does(admin, get, "/admin/rooms", nil, http.StatusOK, "another admin key")
+	a.does(admin, post, "/admin/rooms/close", ending("r1", ""), http.StatusNoContent, "")
 	want("rooms/r1?seconds=3600")
-	a.see(admin, post, "/admin/rooms/remove", url.Values{"relay": {ts.URL}, "room": {"r1"}, "account": {"2"}},
-		http.StatusOK, "/admin/rooms", "")
+	a.does(admin, post, "/admin/rooms/remove", ending("r1", "2"), http.StatusNoContent, "")
 	want("people/2?room=r1&seconds=3600")
-	a.see(admin, post, "/admin/rooms/close", url.Values{"relay": {"http://evil.example"}, "room": {"r1"}},
-		http.StatusNotFound, "/admin/rooms/close", "not in the settings")
+	a.does(admin, post, "/admin/rooms/close", map[string]string{"relay": "http://evil.example", "room": "r1"},
+		http.StatusNotFound, "not in the settings")
 
 	// Who is blocked or disabled doesn't stay until the next ticket.
 	id := a.id("bob")

@@ -5,7 +5,9 @@ go 1.27.3
 require (
 	github.com/jackc/pgx/v5 v5.14.1
 	github.com/rakunlabs/ada v0.6.0
+	github.com/rakunlabs/ada/handler/folder v0.6.0
 	github.com/rakunlabs/ada/middleware/auth v0.6.0
+	github.com/rakunlabs/ada/middleware/encoding v0.6.0
 	github.com/rakunlabs/ada/middleware/log v0.6.0
 	github.com/rakunlabs/ada/middleware/recover v0.6.0
 	github.com/rakunlabs/chu v0.5.4
@@ -18,6 +20,7 @@ require (
 
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
+	github.com/andybalholm/brotli v1.2.6 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.3 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
@@ -27,10 +30,10 @@ require (
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.4 // indirect
+	github.com/klauspost/compress v1.20.3 // indirect
 	github.com/lmittmann/tint v1.1.2 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
-	github.com/rakunlabs/ada/handler/folder v0.6.0 // indirect
 	github.com/rakunlabs/gofret v0.2.1 // indirect
 	github.com/rakunlabs/ok v0.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect

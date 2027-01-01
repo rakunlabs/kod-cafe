@@ -6,6 +6,8 @@ github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
+github.com/andybalholm/brotli v1.2.6 h1:ftYnfj6usCp+UGV5kSJ3+chpMQgU+gJf/AxsUQ52REI=
+github.com/andybalholm/brotli v1.2.6/go.mod h1:rzTDkvFWvIrjDXZHkuS16NPggd91W3kUSvPlQ1pLaKY=
 github.com/bmatcuk/doublestar/v4 v4.10.3 h1:1UIv1+fqH3++ViVkpnaPTB+Pi1UHycnPFAq14zgK+gI=
 github.com/bmatcuk/doublestar/v4 v4.10.3/go.mod h1:xBQ8jztBU6kakFMg+8WGxn0c6z1fTSPVIjEY1Wr7jzc=
 github.com/cenkalti/backoff/v4 v4.3.0 h1:MyRJ/UdXutAwSAT+s3wNd7MfTIcy71VQueUuFK343L8=
@@ -110,6 +112,8 @@ github.com/rakunlabs/ada/handler/folder v0.6.0 h1:4VLTSOdXhj9ff5w95puvmQb8hC3AtA
 github.com/rakunlabs/ada/handler/folder v0.6.0/go.mod h1:oGnle2Cs5eQmUDkmg3q4P7xmLsWMHCu/F1eXp5PKjzk=
 github.com/rakunlabs/ada/middleware/auth v0.6.0 h1:RD2DVTagKC8hZRL4u9uayxKW3qgOrg3N574V8SIpHzo=
 github.com/rakunlabs/ada/middleware/auth v0.6.0/go.mod h1:M0SjjvybsWCtW8ObfMU2VhoplvKaMrbKXKa7LUFdcQA=
+github.com/rakunlabs/ada/middleware/encoding v0.6.0 h1:n33G3/kB4wlYVuSoz90sgIsu0jyC/FnrnZ7VO1NBgq4=
+github.com/rakunlabs/ada/middleware/encoding v0.6.0/go.mod h1:OavGG7iKRLnrNqFMMFyykSRcV7JvscWKs3pNE4wqplo=
 github.com/rakunlabs/ada/middleware/log v0.6.0 h1:bqW+HdBHRHigDteJYj/o2ByvjYYFWvwOqGIP1wmd9tY=
 github.com/rakunlabs/ada/middleware/log v0.6.0/go.mod h1:mvtSrd1q4Krq5+b6Itpj3Lmv6DyAp3m1HrnszfRs/Dg=
 github.com/rakunlabs/ada/middleware/recover v0.6.0 h1:vP+slEhGedCrUA6ZdP9sMk2PmsahXJbF6cdHNST9Cq8=
@@ -153,6 +157,8 @@ github.com/wneessen/go-mail v0.8.2 h1:JVeSmRX9oPjYFH77irWIFy8t1vJRDU/+ri4H38FMAK
 github.com/wneessen/go-mail v0.8.2/go.mod h1:rJb+LDvSMcOzSeNZ4rFyS7PLMy0DEFz/uU3A0T5JY50=
 github.com/xhit/go-str2duration/v2 v2.2.0 h1:SofrD1D+8IuhhkP+OiG1ij4Zq+FiiYSEY/sORBanDG0=
 github.com/xhit/go-str2duration/v2 v2.2.0/go.mod h1:ohY8p+0f07DiV6Em5LKB0s2YpLtXVyJfNt1+BlmyAsU=
+github.com/xyproto/randomstring v1.0.5 h1:YtlWPoRdgMu3NZtP45drfy1GKoojuR7hmRcnhZqKjWU=
+github.com/xyproto/randomstring v1.0.5/go.mod h1:rgmS5DeNXLivK7YprL0pY+lTuhNQW3iGxZ18UQApw/E=
 github.com/yusufpapurcu/wmi v1.2.4 h1:zFUKzehAFReQwLys1b/iSMl+JQGSCSjtVqQn9bBrPo0=
 github.com/yusufpapurcu/wmi v1.2.4/go.mod h1:SBZ9tNy3G9/m5Oi98Zks0QjeHVDvuK0qfxQmPyzfmi0=
 go.opentelemetry.io/auto/sdk v1.2.1 h1:jXsnJ4Lmnqd11kwkBV2LgLoFMZKizbCi5fNZ/ipaZ64=

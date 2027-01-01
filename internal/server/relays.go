@@ -3,11 +3,8 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
@@ -16,7 +13,6 @@ import (
 )
 
 const (
-	roomsPath = "/admin/rooms"
 	permRooms = "rooms:write"
 
 	// closedFor is how long an administrator keeps a room closed or somebody
@@ -52,87 +48,66 @@ func (s userStore) DeleteUser(ctx context.Context, id string) error {
 	return nil
 }
 
-type roomsView struct {
-	Relays []relays.State
-	Error  string
+// relayState is what a relay has said, or why it hasn't.
+type relayState struct {
+	relays.State
+	Error string `json:"error,omitempty"`
 }
 
-func (p *pages) rooms(w http.ResponseWriter, r *http.Request) { p.showRooms(w, r, http.StatusOK, "") }
-
-func (p *pages) showRooms(w http.ResponseWriter, r *http.Request, status int, message string) {
-	states := p.relays.States(r.Context())
-	for _, state := range states {
+func (p *web) openRooms(_ http.ResponseWriter, r *http.Request) (any, error) {
+	out := []relayState{}
+	for _, state := range p.relays.States(r.Context()) {
+		one := relayState{State: state}
 		if state.Err != nil {
 			slog.WarnContext(r.Context(), "ask relay", "relay", state.URL, "error", state.Err)
+			one.Error = state.Err.Error()
 		}
-		// The biggest first, as those are what one looks for.
-		slices.SortFunc(state.Rooms, func(a, b relays.Room) int {
-			if a.Bytes != b.Bytes {
-				if a.Bytes > b.Bytes {
-					return -1
-				}
-
-				return 1
-			}
-
-			return strings.Compare(a.ID, b.ID)
-		})
+		if one.Rooms == nil {
+			one.Rooms = []relays.Room{}
+		}
+		out = append(out, one)
 	}
 
-	render(w, status, "rooms", roomsView{Relays: states, Error: message})
+	return map[string]any{"relays": out}, nil
 }
 
-func (p *pages) closeRoom(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-	relay, room := r.PostFormValue("relay"), r.PostFormValue("room")
-
-	p.ended(w, r, p.relays.CloseRoom(r.Context(), relay, room, closedFor), "room", room)
+type ending struct {
+	Relay   string `json:"relay"`
+	Room    string `json:"room"`
+	Account string `json:"account"`
 }
 
-func (p *pages) removeGuest(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-	relay, room, account := r.PostFormValue("relay"), r.PostFormValue("room"), r.PostFormValue("account")
+func (p *web) closeRoom(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var in ending
+	if err := input(r, &in); err != nil {
+		return nil, err
+	}
 
-	p.ended(w, r, p.relays.Remove(r.Context(), relay, room, account, closedFor), "room", room, "account", account)
+	return nil, ended(r, p.relays.CloseRoom(r.Context(), in.Relay, in.Room, closedFor), "room", in.Room)
 }
 
-func (p *pages) ended(w http.ResponseWriter, r *http.Request, err error, what ...any) {
+func (p *web) removeGuest(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var in ending
+	if err := input(r, &in); err != nil {
+		return nil, err
+	}
+
+	err := p.relays.Remove(r.Context(), in.Relay, in.Room, in.Account, closedFor)
+
+	return nil, ended(r, err, "room", in.Room, "account", in.Account)
+}
+
+func ended(r *http.Request, err error, what ...any) error {
 	switch {
 	case errors.Is(err, relays.ErrUnknown):
-		p.showRooms(w, r, http.StatusNotFound, "This relay is not in the settings any more.")
+		return &problem{http.StatusNotFound, "no_relay", "This relay is not in the settings any more."}
 	case err != nil:
 		slog.WarnContext(r.Context(), "end connections", append(what, "error", err)...)
-		p.showRooms(w, r, http.StatusBadGateway, "That didn't work: "+err.Error()+".")
+
+		return &problem{http.StatusBadGateway, "relay", "That didn't work: " + err.Error() + "."}
 	default:
 		slog.InfoContext(r.Context(), "an administrator ended connections", append(what, "by", me(r))...)
-		http.Redirect(w, r, roomsPath, http.StatusSeeOther)
-	}
-}
 
-func since(seconds int64) string {
-	passed := time.Since(time.Unix(seconds, 0))
-
-	switch {
-	case passed < time.Minute:
-		return "less than a minute"
-	case passed < time.Hour:
-		return fmt.Sprintf("%d min", int(passed.Minutes()))
-	case passed < 48*time.Hour:
-		return fmt.Sprintf("%d h %d min", int(passed.Hours()), int(passed.Minutes())%60)
-	default:
-		return fmt.Sprintf("%d days", int(passed.Hours())/24)
-	}
-}
-
-func size(bytes uint64) string {
-	switch {
-	case bytes < 1000:
-		return fmt.Sprintf("%d B", bytes)
-	case bytes < 1e6:
-		return fmt.Sprintf("%.1f kB", float64(bytes)/1e3)
-	case bytes < 1e9:
-		return fmt.Sprintf("%.1f MB", float64(bytes)/1e6)
-	default:
-		return fmt.Sprintf("%.1f GB", float64(bytes)/1e9)
+		return nil
 	}
 }

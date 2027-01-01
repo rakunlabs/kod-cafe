@@ -61,6 +61,8 @@ type Room struct {
 	ID      string
 	OwnerID string
 	Access  Access
+	// Created is in milliseconds since 1970.
+	Created int64
 }
 
 // User is an account as others see it.
@@ -74,6 +76,7 @@ type User struct {
 type Store interface {
 	ClaimRoom(ctx context.Context, room Room) (*Room, error)
 	Room(ctx context.Context, id string) (*Room, error)
+	RoomsOf(ctx context.Context, ownerID string) ([]Room, error)
 	CountRooms(ctx context.Context, ownerID string) (int, error)
 	SetAccess(ctx context.Context, id string, access Access) error
 	DeleteRoom(ctx context.Context, id string) error
@@ -175,6 +178,11 @@ type Info struct {
 	Access  Access `json:"access"`
 	People  []User `json:"people"`
 	Blocked []User `json:"blocked"`
+}
+
+// Mine returns the rooms of an account, the newest first.
+func (s *Service) Mine(ctx context.Context, me string) ([]Room, error) {
+	return s.store.RoomsOf(ctx, me)
 }
 
 // Get returns a room of one's own.

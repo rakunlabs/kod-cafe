@@ -22,6 +22,8 @@ import (
 const (
 	timeout   = 5 * time.Second
 	maxAnswer = 16 << 20
+	// recent is how old an answer for everybody can be.
+	recent = 5 * time.Second
 	// keepOut is longer than a ticket holds, with the difference that the
 	// clocks may have. Then nobody comes back with one from before.
 	keepOut = ticket.TTL + time.Minute
@@ -61,16 +63,20 @@ type Room struct {
 
 // State is what a relay has said, or why it hasn't.
 type State struct {
-	URL     string
-	Version string
-	Rooms   []Room
-	Err     error
+	URL     string `json:"url"`
+	Version string `json:"version"`
+	Rooms   []Room `json:"rooms"`
+	Err     error  `json:"-"`
 }
 
 // Relays are all in the settings.
 type Relays struct {
 	list   []Config
 	client *http.Client
+
+	mu    sync.Mutex
+	asked time.Time
+	last  []State
 }
 
 // New checks the settings.
@@ -118,6 +124,19 @@ func (r *Relays) States(ctx context.Context) []State {
 	wait.Wait()
 
 	return out
+}
+
+// Recent is States for everybody: it asks at most every few seconds.
+func (r *Relays) Recent(ctx context.Context) []State {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if time.Since(r.asked) > recent {
+		r.last = r.States(context.WithoutCancel(ctx))
+		r.asked = time.Now()
+	}
+
+	return r.last
 }
 
 // CloseRoom ends a room, which can't open again for a while.

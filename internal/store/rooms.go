@@ -41,6 +41,32 @@ func (s *Store) Room(ctx context.Context, id string) (*rooms.Room, error) {
 	return &room, nil
 }
 
+// RoomsOf returns those that somebody owns, the newest first.
+func (s *Store) RoomsOf(ctx context.Context, ownerID string) ([]rooms.Room, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, owner_id, access, created_at FROM rooms WHERE owner_id = $1 ORDER BY created_at DESC, id`, ownerID)
+	if err != nil {
+		return nil, fmt.Errorf("list rooms; %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var found []rooms.Room
+	for rows.Next() {
+		var room rooms.Room
+		if err := rows.Scan(&room.ID, &room.OwnerID, &room.Access, &room.Created); err != nil {
+			return nil, fmt.Errorf("list rooms; %w", err)
+		}
+
+		found = append(found, room)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list rooms; %w", err)
+	}
+
+	return found, nil
+}
+
 // CountRooms counts those that somebody owns.
 func (s *Store) CountRooms(ctx context.Context, ownerID string) (int, error) {
 	var count int

@@ -8,3 +8,7 @@
 /deploy/config/
 /deploy/config.new/
 /deploy/compose.override.yaml
+/_ui/node_modules/
+/internal/server/dist/*
+!/internal/server/dist/.gitkeep
+/.impeccable/

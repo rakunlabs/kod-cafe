@@ -3,3 +3,6 @@
 !go.sum
 !cmd
 !internal
+!_ui
+_ui/node_modules
+internal/server/dist

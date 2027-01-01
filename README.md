@@ -41,10 +41,10 @@ After an update of `kod-server`, all rooms break for a moment, and kod connects 
 
 ## Run it without Docker
 
-You need Go. Make a key first:
+You need Go and [pnpm](https://pnpm.io). Make a key first:
 
 ```sh
-go build ./cmd/kod-cafe
+make build && cp dist/kod-cafe .
 ./kod-cafe key
 ```
 
@@ -77,7 +77,7 @@ A web server with a certificate goes in front of them. `/r/*` and `/.well-known/
 
 If `kod-server` has another address than `external_url`, put that into `relays`, and give it to `kod-server` with `--address`.
 
-Administrators manage users at `/api/admin/users/ui/`.
+Administrators manage users at `/admin/users`.
 
 ## Mail
 
@@ -124,6 +124,8 @@ The client secrets are encrypted in the database with a key made from `ticket_ke
 
 ## Develop
 
+The pages are written in Svelte and Tailwind, in `_ui`, and become a part of the program. For them you need [pnpm](https://pnpm.io). `make build` builds all of it into `dist/kod-cafe`. While you work on the pages, run `make run` and `make run-ui` in two terminals and open `http://localhost:3000`.
+
 `make test` runs the tests with SQLite. For PostgreSQL, set `KOD_CAFE_TEST_POSTGRES` to the address of a database that may be emptied.
 
 | Folder | |
@@ -135,6 +137,7 @@ The client secrets are encrypted in the database with a key made from `ticket_ke
 | `internal/limit` | Counts, so that nobody does too much |
 | `internal/providers` | Signing in with Google, GitHub and others |
 | `internal/seal` | Encrypts secrets and cookies |
-| `internal/server` | Web pages and the API for kod |
+| `_ui` | The pages |
+| `internal/server` | The API for kod and for the pages |
 | `internal/store` | The database |
 | `internal/auth`, `internal/store/auth` | Accounts and sign-in, from the [Auth Kit of ada](https://github.com/rakunlabs/ada/tree/main/_examples/authkit) |

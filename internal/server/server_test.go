@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -125,7 +124,44 @@ func (a *app) signUp(browser *http.Client, name string) int {
 	return resp.StatusCode
 }
 
-var csrf = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
+// web sends JSON as the pages do, and returns the answer.
+func (a *app) web(browser *http.Client, method, path string, body any) (int, map[string]any) {
+	a.t.Helper()
+
+	raw, _ := json.Marshal(body)
+	req, _ := http.NewRequestWithContext(a.t.Context(), method, a.url+path, strings.NewReader(string(raw)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Origin", a.url)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+
+	resp, err := browser.Do(req)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	text, _ := io.ReadAll(resp.Body)
+	var out map[string]any
+	if json.Unmarshal(text, &out) != nil {
+		out = map[string]any{"text": string(text)}
+	}
+
+	return resp.StatusCode, out
+}
+
+// does is web with the status that has to come, and a part of the answer.
+func (a *app) does(browser *http.Client, method, path string, body any, status int, part string) map[string]any {
+	a.t.Helper()
+
+	got, out := a.web(browser, method, "/api/web"+path, body)
+	text, _ := json.Marshal(out)
+	if got != status || !strings.Contains(string(text), part) {
+		a.t.Fatalf("%s %s: %d %s, want %d with %q", method, path, got, text, status, part)
+	}
+
+	return out
+}
 
 // signIn makes an account and does what kod does in the browser. Returns the
 // tokens.
@@ -150,23 +186,18 @@ func (a *app) signIn(name string) (string, string) {
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	page, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-
-	found := csrf.FindSubmatch(page)
-	if found == nil {
-		a.t.Fatalf("no consent page: %d %s", resp.StatusCode, page)
+	if at := resp.Header.Get("Location"); !strings.HasPrefix(at, a.url+"/authorize?") {
+		a.t.Fatalf("no consent page: %d %s", resp.StatusCode, at)
 	}
 
-	query.Set("csrf", string(found[1]))
-	query.Set("action", "approve")
-	resp, err = browser.PostForm(a.url+"/oauth/authorize", query)
-	if err != nil {
-		a.t.Fatal(err)
+	answer := map[string]any{"approve": true}
+	for name := range query {
+		answer[name] = query.Get(name)
 	}
-	_ = resp.Body.Close()
+	_, out := a.web(browser, http.MethodPost, "/oauth/authorize", answer)
 
-	to, _ := url.Parse(resp.Header.Get("Location"))
+	to, _ := url.Parse(fmt.Sprint(out["redirect"]))
 	if !strings.HasPrefix(to.String(), back) || to.Query().Get("state") != "s" {
 		a.t.Fatalf("went to %s", to)
 	}

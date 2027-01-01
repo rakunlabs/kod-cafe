@@ -50,8 +50,8 @@ func (t temporary) Unwrap() error { return t.error }
 
 // Failure is a mail that didn't get out.
 type Failure struct {
-	Time time.Time
-	Why  string
+	Time time.Time `json:"time"`
+	Why  string    `json:"why"`
 }
 
 // Service sends mails.

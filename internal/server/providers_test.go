@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -112,53 +111,54 @@ func newProvider(t *testing.T) *provider {
 	return p
 }
 
-// open follows redirects, and returns the last page.
-func (a *app) open(browser *http.Client, method, address string, form url.Values, header http.Header) (int, string, string) {
+// leads follows redirects as far as a page, and returns its address.
+func (a *app) leads(browser *http.Client, address string) string {
 	a.t.Helper()
 
 	for range 10 {
 		if strings.HasPrefix(address, "/") {
 			address = a.url + address
 		}
-		req, _ := http.NewRequestWithContext(a.t.Context(), method, address, strings.NewReader(form.Encode()))
-		if method == http.MethodPost {
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.Header.Set("Origin", a.url)
-		}
-		for name, values := range header {
-			req.Header[name] = values
+		req, _ := http.NewRequestWithContext(a.t.Context(), http.MethodGet, address, nil)
+		if strings.HasPrefix(address, a.url) && !strings.HasPrefix(req.URL.Path, "/login/") && !strings.HasPrefix(req.URL.Path, "/oauth/") {
+			return req.URL.RequestURI()
 		}
 
 		resp, err := browser.Do(req)
 		if err != nil {
 			a.t.Fatal(err)
 		}
-		page, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 
 		to := resp.Header.Get("Location")
 		if to == "" {
-			return resp.StatusCode, req.URL.Path, string(page)
+			return fmt.Sprintf("%d at %s", resp.StatusCode, req.URL.Path)
 		}
 		next, _ := req.URL.Parse(to)
-		method, address, form, header = http.MethodGet, next.String(), nil, nil
+		address = next.String()
 	}
 
 	a.t.Fatal("too many redirects")
 
-	return 0, "", ""
+	return ""
 }
 
-// see opens a page and looks at what is on it.
-func (a *app) see(browser *http.Client, method, address string, form url.Values, status int, path, text string) string {
+func (a *app) goes(browser *http.Client, address, to string) {
 	a.t.Helper()
 
-	got, at, page := a.open(browser, method, address, form, nil)
-	if got != status || at != path || !strings.Contains(page, text) {
-		a.t.Fatalf("%s %s: %d at %s, want %d at %s with %q:\n%s", method, address, got, at, status, path, text, page)
+	if got := a.leads(browser, address); got != to {
+		a.t.Fatalf("%s leads to %s, want %s", address, got, to)
 	}
+}
 
-	return page
+// name is who is signed in.
+func (a *app) name(browser *http.Client) string {
+	a.t.Helper()
+
+	_, out := a.web(browser, http.MethodGet, "/api/account", nil)
+	name, _ := out["username"].(string)
+
+	return name
 }
 
 func (a *app) admin() *http.Client {
@@ -188,46 +188,49 @@ func TestProviders(t *testing.T) {
 	idp := newProvider(t)
 	admin := a.admin()
 
-	form := url.Values{
-		"kind": {"oidc"}, "name": {"idp"}, "label": {"My <IdP>"}, "issuer": {idp.url}, "client_id": {"client"},
-		"secret": {"secret"}, "enabled": {"on"}, "signup": {"on"},
-	}
-	with := func(changes ...string) url.Values {
-		out := url.Values{}
-		for name, values := range form {
-			out[name] = values
+	type body = map[string]any
+	with := func(changes body) body {
+		out := body{
+			"name": "idp", "label": "My <IdP>", "kind": "oidc", "issuer": idp.url, "client_id": "client",
+			"secret": "secret", "enabled": true, "signup": true,
 		}
-		for i := 0; i < len(changes); i += 2 {
-			out.Set(changes[i], changes[i+1])
+		for name, value := range changes {
+			out[name] = value
 		}
 
 		return out
 	}
 
-	// Only for administrators.
+	// Only for administrators, and only from the own pages.
 	bob := a.browser()
 	a.signUp(bob, "bob")
-	a.see(bob, get, "/admin/providers", nil, http.StatusForbidden, "/admin/providers", "")
-	a.see(bob, post, "/admin/providers", form, http.StatusForbidden, "/admin/providers", "")
-	if _, at, _ := a.open(a.browser(), get, "/admin/providers", nil, nil); at != "/login/" {
-		t.Fatalf("went to %s", at)
+	a.does(bob, get, "/admin/providers", nil, http.StatusForbidden, "")
+	a.does(bob, post, "/admin/providers", with(nil), http.StatusForbidden, "")
+	a.does(a.browser(), get, "/admin/providers", nil, http.StatusUnauthorized, "")
+	req, _ := http.NewRequestWithContext(t.Context(), post, a.url+"/api/web/admin/providers", strings.NewReader("{}"))
+	req.Header.Set("Origin", "https://evil.example")
+	resp, err := admin.Do(req)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if status, _, _ := a.open(admin, post, "/admin/providers", form, http.Header{"Origin": {"https://evil.example"}}); status != http.StatusForbidden {
-		t.Fatalf("from another site: %d", status)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("from another site: %d", resp.StatusCode)
 	}
 
-	for _, wrong := range []url.Values{
-		with("name", "local"), with("name", "A b"), with("issuer", "x"), with("issuer", "http://127.0.0.1:1"),
-		with("secret", ""), with("client_id", ""),
+	for _, wrong := range []body{
+		{"name": "local"}, {"name": "A b"}, {"issuer": "x"}, {"issuer": "http://127.0.0.1:1"}, {"kind": "x"},
+		{"secret": ""}, {"client_id": ""},
 	} {
-		a.see(admin, post, "/admin/providers", wrong, http.StatusBadRequest, "/admin/providers", "Not saved")
+		a.does(admin, post, "/admin/providers", with(wrong), http.StatusBadRequest, "Not saved")
 	}
-	page := a.see(admin, post, "/admin/providers", form, http.StatusOK, "/admin/providers", a.url+"/login/callback/idp")
-	if strings.Contains(page, `"secret"`) && strings.Contains(page, `value="secret"`) {
-		t.Fatal("the page has the secret")
+	a.does(admin, post, "/admin/providers", with(nil), http.StatusNoContent, "")
+	out := a.does(admin, get, "/admin/providers", nil, http.StatusOK, a.url+"/login/callback/idp")
+	if strings.Contains(fmt.Sprint(out), "secret:") {
+		t.Fatalf("the secret is in %v", out)
 	}
-	a.see(admin, post, "/admin/providers", form, http.StatusConflict, "/admin/providers", "Not saved")
-	a.see(a.browser(), get, "/login/info", nil, http.StatusOK, "/login/info", `/login/pass/idp`)
+	a.does(admin, post, "/admin/providers", with(nil), http.StatusConflict, "Not saved")
+	a.does(a.browser(), get, "/info", nil, http.StatusOK, `"name":"idp"`)
 
 	all, err := a.srv.providers.All(t.Context())
 	if err != nil || len(all) != 1 || strings.Contains(all[0].Secret, "secret") || all[0].Secret == "" {
@@ -236,84 +239,92 @@ func TestProviders(t *testing.T) {
 
 	// A new account, with a name that is free. Nobody gets the account of
 	// somebody else through an email address.
+	in, problem := "/login/pass/idp", func(why string) string { return "/login?problem=" + why + "&provider=idp" }
+	user := func(name string) body { return body{"username": name} }
 	idp.next = map[string]any{"sub": "1", "preferred_username": "bob", "email": "bob@x.example", "email_verified": true}
 	ada := a.browser()
-	a.see(ada, get, "/login/pass/idp", nil, http.StatusOK, "/welcome", `value="bob"`)
-	a.see(ada, get, "/account", nil, http.StatusOK, "/login/", "")
-	a.see(ada, post, "/welcome", url.Values{"username": {"BOB"}}, http.StatusConflict, "/welcome", "Somebody else")
-	a.see(ada, post, "/welcome", url.Values{"username": {"a da"}}, http.StatusBadRequest, "/welcome", "2 to 64")
-	a.see(ada, post, "/welcome", url.Values{"username": {"ada"}}, http.StatusOK, "/welcome", `href="/account"`)
-	a.see(ada, get, "/account", nil, http.StatusOK, "/account", "<h1>ada</h1>")
-	a.see(ada, post, "/welcome", url.Values{"username": {"again"}}, http.StatusBadRequest, "/welcome", "too long")
-	a.see(a.browser(), get, "/welcome", nil, http.StatusBadRequest, "/welcome", "too long")
+	a.goes(ada, in, "/welcome")
+	a.does(ada, get, "/welcome", nil, http.StatusOK, `"username":"bob"`)
+	if name := a.name(ada); name != "" {
+		t.Fatalf("signed in as %s", name)
+	}
+	a.does(ada, post, "/welcome", user("BOB"), http.StatusConflict, "Somebody else")
+	a.does(ada, post, "/welcome", user("a da"), http.StatusBadRequest, "sername")
+	a.does(ada, post, "/welcome", user("ada"), http.StatusOK, `"next":"/rooms"`)
+	if name := a.name(ada); name != "ada" {
+		t.Fatalf("signed in as %q", name)
+	}
+	a.does(ada, post, "/welcome", user("again"), http.StatusGone, "too long")
+	a.does(a.browser(), get, "/welcome", nil, http.StatusGone, "too long")
 
 	// The same one is let in again, and goes on where the login page was.
-	_, _, page = a.open(a.browser(), get, "/login/pass/idp", nil,
-		http.Header{"Referer": {a.url + "/login/?redirect_path=" + url.QueryEscape("/oauth/authorize?a=b")}})
-	if !strings.Contains(page, `href="/oauth/authorize?a=b"`) {
-		t.Fatalf("goes on at: %s", page)
-	}
-	_, _, page = a.open(a.browser(), get, "/login/pass/idp", nil,
-		http.Header{"Referer": {a.url + "/login/?redirect_path=" + url.QueryEscape("https://evil.example")}})
-	if !strings.Contains(page, `href="/account"`) {
-		t.Fatalf("goes on at: %s", page)
-	}
+	a.goes(a.browser(), in+"?next="+url.QueryEscape("/account?a=b"), "/account?a=b")
+	a.goes(a.browser(), in+"?next="+url.QueryEscape("https://evil.example"), "/rooms")
+	a.goes(a.browser(), in+"?next="+url.QueryEscape("//evil.example"), "/rooms")
 
 	// It is ada's only way in, and no other account can have it.
-	a.see(ada, post, "/account/disconnect/idp", nil, http.StatusConflict, "/account/disconnect/idp", "only way")
-	a.see(bob, post, "/account/connect/idp", nil, http.StatusConflict, "/login/callback/idp", "another account")
+	connect := func(browser *http.Client, to string) {
+		t.Helper()
+		next := a.does(browser, post, "/connections/idp", nil, http.StatusOK, "next")["next"].(string)
+		a.goes(browser, next, to)
+	}
+	a.does(ada, http.MethodDelete, "/connections/idp", nil, http.StatusConflict, "only way")
+	connect(bob, "/account?problem=taken&provider=idp")
 
 	// bob connects one, signs in with it, and disconnects it.
 	idp.next = map[string]any{"sub": "2", "email": "robert@x.example"}
-	a.see(bob, post, "/account/connect/idp", nil, http.StatusOK, "/account", "robert@x.example")
-	a.see(bob, post, "/account/connect/idp", nil, http.StatusOK, "/account", "robert@x.example")
+	connect(bob, "/account")
+	connect(bob, "/account")
+	a.does(bob, get, "/connections", nil, http.StatusOK, "robert@x.example")
 	other := a.browser()
-	a.see(other, get, "/login/pass/idp", nil, http.StatusOK, "/login/callback/idp", "You are signed in")
-	a.see(other, get, "/account", nil, http.StatusOK, "/account", "<h1>bob</h1>")
-	a.see(bob, post, "/account/disconnect/idp", nil, http.StatusOK, "/account", "/account/connect/idp")
-	a.see(a.browser(), get, "/login/pass/idp", nil, http.StatusOK, "/welcome", "")
+	a.goes(other, in, "/rooms")
+	if name := a.name(other); name != "bob" {
+		t.Fatalf("signed in as %q", name)
+	}
+	a.does(bob, http.MethodDelete, "/connections/idp", nil, http.StatusNoContent, "")
+	a.goes(a.browser(), in, "/welcome")
 
 	// What was begun on the page of the account doesn't count on the login
-	// page.
-	req, _ := http.NewRequestWithContext(t.Context(), post, a.url+"/account/connect/idp", nil)
-	resp, err := bob.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	// page, or for somebody else.
+	a.does(bob, post, "/connections/idp", nil, http.StatusOK, "next")
+	a.goes(bob, in, "/welcome")
+	next := a.does(bob, post, "/connections/idp", nil, http.StatusOK, "next")["next"].(string)
+	if status, _ := a.web(bob, post, "/logout", nil); status != http.StatusNoContent {
+		t.Fatalf("sign out: %d", status)
 	}
-	_ = resp.Body.Close()
-	a.see(bob, get, "/login/pass/idp", nil, http.StatusOK, "/welcome", "")
+	a.goes(bob, next, problem("signed_out"))
 
 	// Not without an account, a domain that is allowed, or a subject.
-	a.see(admin, post, "/admin/providers/idp", url.Values{
-		"label": {"IdP"}, "client_id": {"client"}, "enabled": {"on"}, "domains": {"@X.example, y.example"},
-	}, http.StatusOK, "/admin/providers", "x.example, y.example")
-	a.see(a.browser(), get, "/login/pass/idp", nil, http.StatusForbidden, "/login/callback/idp", "none of them")
+	a.does(admin, http.MethodPut, "/admin/providers/idp", body{
+		"label": "IdP", "client_id": "client", "enabled": true, "domains": []string{"@X.example", "y.example"},
+	}, http.StatusNoContent, "")
+	a.goes(a.browser(), in, problem("domain"))
 	idp.next = map[string]any{"sub": "3", "email": "eve@x.example", "email_verified": true}
-	a.see(a.browser(), get, "/login/pass/idp", nil, http.StatusForbidden, "/login/callback/idp", "No account here")
+	a.goes(a.browser(), in+"?next=/account", problem("no_account")+"&redirect_path=%2Faccount")
 	idp.next = map[string]any{"email": "bob@x.example", "email_verified": true}
-	a.see(a.browser(), get, "/login/pass/idp", nil, http.StatusBadGateway, "/login/callback/idp", "didn&#39;t work")
+	a.goes(a.browser(), in, problem("failed"))
 	idp.next = nil
-	a.see(a.browser(), get, "/login/pass/idp", nil, http.StatusUnauthorized, "/login/callback/idp", "cancelled at IdP")
-	a.see(a.browser(), get, "/login/callback/idp?code=x&state=y", nil, http.StatusUnauthorized, "/login/callback/idp", "too long")
+	a.goes(a.browser(), in, problem("cancelled"))
+	a.goes(a.browser(), "/login/callback/idp?code=x&state=y", problem("late"))
 
 	// Who is disabled stays out.
 	idp.next = map[string]any{"sub": "1", "email": "bob@x.example", "email_verified": true}
-	a.see(a.browser(), get, "/login/pass/idp", nil, http.StatusOK, "/login/callback/idp", "You are signed in")
-	user, err := a.srv.kit.Users.Store().GetUserByUsername(t.Context(), "ada")
-	if err != nil || len(user.Roles) != 1 || user.Roles[0] != "user" || user.Email != "bob@x.example" {
-		t.Fatalf("ada: %+v %v", user, err)
+	a.goes(a.browser(), in, "/rooms")
+	found, err := a.srv.kit.Users.Store().GetUserByUsername(t.Context(), "ada")
+	if err != nil || len(found.Roles) != 1 || found.Roles[0] != "user" || found.Email != "bob@x.example" {
+		t.Fatalf("ada: %+v %v", found, err)
 	}
-	user.Disabled = true
-	if err := a.srv.kit.Users.Store().UpdateUser(t.Context(), user); err != nil {
+	found.Disabled = true
+	if err := a.srv.kit.Users.Store().UpdateUser(t.Context(), found); err != nil {
 		t.Fatal(err)
 	}
-	a.see(a.browser(), get, "/login/pass/idp", nil, http.StatusForbidden, "/login/callback/idp", "disabled")
+	a.goes(a.browser(), in, problem("disabled"))
 
 	// Off, and gone.
-	a.see(admin, post, "/admin/providers/idp", url.Values{"client_id": {"client"}}, http.StatusOK, "/admin/providers", "· off")
-	a.see(a.browser(), get, "/login/pass/idp", nil, http.StatusNotFound, "/login/pass/idp", "")
-	a.see(admin, post, "/admin/providers/idp/delete", nil, http.StatusOK, "/admin/providers", "")
-	a.see(admin, post, "/admin/providers/idp/delete", nil, http.StatusNotFound, "/admin/providers/idp/delete", "")
+	a.does(admin, http.MethodPut, "/admin/providers/idp", body{"client_id": "client"}, http.StatusNoContent, "")
+	a.goes(a.browser(), in, "404 at "+in)
+	a.does(admin, http.MethodDelete, "/admin/providers/idp", nil, http.StatusNoContent, "")
+	a.does(admin, http.MethodDelete, "/admin/providers/idp", nil, http.StatusNotFound, "")
 }
 
 func TestGitHub(t *testing.T) {
@@ -321,15 +332,18 @@ func TestGitHub(t *testing.T) {
 	hub := newProvider(t)
 	hub.next = map[string]any{"id": 583231, "login": "mona", "email": nil}
 
-	a.see(a.admin(), post, "/admin/providers", url.Values{
-		"kind": {"github"}, "name": {"github"}, "issuer": {hub.url}, "client_id": {"client"}, "secret": {"secret"},
-		"enabled": {"on"}, "signup": {"on"}, "domains": {"x.example"},
-	}, http.StatusOK, "/admin/providers", "GitHub")
+	a.does(a.admin(), post, "/admin/providers", map[string]any{
+		"kind": "github", "name": "github", "label": "GitHub", "issuer": hub.url, "client_id": "client",
+		"secret": "secret", "enabled": true, "signup": true, "domains": []string{"x.example"},
+	}, http.StatusNoContent, "")
 
 	browser := a.browser()
-	a.see(browser, get, "/login/pass/github", nil, http.StatusOK, "/welcome", `value="mona"`)
-	a.see(browser, post, "/welcome", url.Values{"username": {"mona"}}, http.StatusOK, "/welcome", "You are signed in")
-	a.see(browser, get, "/account", nil, http.StatusOK, "/account", "mona@x.example")
+	a.goes(browser, "/login/pass/github", "/welcome")
+	a.does(browser, get, "/welcome", nil, http.StatusOK, `"username":"mona"`)
+	a.does(browser, post, "/welcome", map[string]any{"username": "mona"}, http.StatusOK, "next")
+	if _, out := a.web(browser, get, "/api/account", nil); out["email"] != "mona@x.example" {
+		t.Fatalf("account: %v", out)
+	}
 
 	found, err := a.srv.providers.Connections(t.Context(), a.id("mona"))
 	if err != nil || fmt.Sprint(found) != "[{github GitHub mona true}]" {
