@@ -28,12 +28,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Build kod-cafe
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
           image=ghcr.io/rakunlabs/kod-cafe
           docker build --pull --build-arg "VERSION=$GITHUB_REF_NAME" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             -t "$image:$GITHUB_REF_NAME" -t "$image:latest" .
-          docker push --all-tags "$image"
+          .github/push "$image:$TAG" "$image:latest"
       - id: relay
         run: |
           docker manifest inspect "ghcr.io/rakunlabs/kod-server:$KOD_COMMIT" >/dev/null 2>&1 || echo missing=1 >> "$GITHUB_OUTPUT"
@@ -45,11 +47,13 @@ jobs:
           path: kod
       - name: Build kod-server
         if: steps.relay.outputs.missing
+        env:
+          TAG: ${{ env.KOD_COMMIT }}
         run: |
           image=ghcr.io/rakunlabs/kod-server
           docker build --pull --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             -f kod/crates/kod-server/Dockerfile -t "$image:$KOD_COMMIT" -t "$image:latest" kod
-          docker push --all-tags "$image"
+          .github/push "$image:$TAG" "$image:latest"
       - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

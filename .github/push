@@ -1,0 +1,18 @@
+#!/bin/sh
+# Pushes images. The registry sometimes refuses for a moment. What it says last becomes a note of the
+# run, which can be read without signing in.
+set -u
+
+for image; do
+    try=1
+    until said="$(docker push "$image" 2>&1)"; do
+        echo "$said"
+        if [ "$try" -eq 4 ]; then
+            echo "::error::$image: $(echo "$said" | tail -n 1)"
+            exit 1
+        fi
+        sleep $((try * 10))
+        try=$((try + 1))
+    done
+    echo "$said"
+done
