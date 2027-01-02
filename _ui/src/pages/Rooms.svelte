@@ -1,19 +1,20 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { said, web, type Access, type Person, type Room } from '@/lib/api';
+  import { said, web, type Access, type Friends, type Person, type Room } from '@/lib/api';
   import Confirm from '@/lib/Confirm.svelte';
   import { ago, day, many, size } from '@/lib/format';
   import Notice from '@/lib/Notice.svelte';
   import Page from '@/lib/Page.svelte';
 
   type Inside = { people: Person[]; blocked: Person[] };
-  const words: Record<Access, string> = { anyone: 'Everybody with the link', accounts: 'Everybody with an account', chosen: 'Only people on the list' };
+  const words: Record<Access, string> = { anyone: 'Everybody with the link', accounts: 'Everybody with an account', friends: 'Your friends', chosen: 'Only people on the list' };
 
   let rooms = $state<Room[] | null>(null);
   let known = $state(true);
   let error = $state('');
   let inside = $state<Record<string, Inside>>({});
   let name = $state('');
+  let friends = $state<Person[]>([]);
   let busy = $state(false);
 
   async function load() {
@@ -27,6 +28,7 @@
   }
   onMount(() => {
     load();
+    web<Friends>('GET', '/friends').then((list) => (friends = list.friends), () => {});
     const timer = setInterval(() => document.hidden || load(), 15_000);
     return () => clearInterval(timer);
   });
@@ -65,7 +67,7 @@
   </li>
 {/snippet}
 
-<Page title="Your rooms" text="Rooms that you have opened in kod. Here you choose who may enter, as in the panel of kod.">
+<Page title="Your rooms" text="Rooms that you have opened in kod. Here you choose who may enter. What they may do in it, such as write or only read, you choose in kod.">
   {#if error}<div class="mb-5"><Notice>{error}</Notice></div>{/if}
   {#if !rooms}
     {#if !error}<div class="h-40 animate-pulse rounded-lg bg-layer" role="status"><span class="sr-only">Loading</span></div>{/if}
@@ -109,7 +111,7 @@
                 <select id="access-{room.id}" class="input max-w-xs" value={room.access} disabled={busy} onchange={(event) => setAccess(room, event.currentTarget.value as Access)}>
                   {#each Object.entries(words) as [access, text] (access)}<option value={access}>{text}</option>{/each}
                 </select>
-                <p class="mt-1 max-w-[60ch] text-[13px] text-muted">They always need the link too. A change to or from “{words.anyone}” counts once you open the room again.</p>
+                <p class="mt-1 max-w-[60ch] text-[13px] text-muted">This is the same setting as in the panel of kod, and the last change counts. Everybody needs the invitation too. Who may not enter any more has to leave.{#if room.access === 'friends'} <a class="link" href="/friends">Your friends</a>{/if}</p>
               </div>
               {#if inside[room.id]}
                 {@const { people, blocked } = inside[room.id]}
@@ -121,6 +123,14 @@
                       <input class="input" aria-label="Username to add" placeholder="Username" bind:value={name} required autocapitalize="none" spellcheck="false" autocomplete="off" />
                       <button class="btn" disabled={busy}>Add</button>
                     </form>
+                    {#if friends.some((one) => !people.some((own) => own.id === one.id))}
+                      <div class="mt-3 flex flex-wrap items-center gap-2">
+                        <span class="text-[13px] text-muted">Your friends:</span>
+                        {#each friends.filter((one) => !people.some((own) => own.id === one.id)) as one (one.id)}
+                          <button class="btn btn-small" disabled={busy} aria-label="Add {one.username}" onclick={() => list(room.id, 'PUT', 'people', one.username)}>{one.username}</button>
+                        {/each}
+                      </div>
+                    {/if}
                   </div>
                 {/if}
                 {#if blocked.length}

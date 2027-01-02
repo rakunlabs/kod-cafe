@@ -5,10 +5,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/rakunlabs/ada"
 	"github.com/rakunlabs/ada/middleware/auth/identity"
 
+	"github.com/rakunlabs/kod-cafe/internal/friends"
 	"github.com/rakunlabs/kod-cafe/internal/rooms"
 )
 
@@ -16,10 +18,11 @@ const maxBody = 16 << 10
 
 // api is what kod uses, see docs/protocol.md in the kod repository.
 type api struct {
-	rooms *rooms.Service
+	rooms   *rooms.Service
+	friends *friends.Service
 }
 
-func newAPI(service *rooms.Service) *api { return &api{rooms: service} }
+func newAPI(rooms *rooms.Service, friends *friends.Service) *api { return &api{rooms, friends} }
 
 // handler does something for the account me, and returns what to answer. nil
 // means that there is nothing to say.
@@ -40,6 +43,10 @@ func (a *api) mount(mux *ada.Server, prefix string, guard []func(http.Handler) h
 		{http.MethodDelete, "/rooms/{room}/people/{who}", a.change(rooms.ListPeople, false)},
 		{http.MethodPut, "/rooms/{room}/blocked/{who}", a.change(rooms.ListBlocked, true)},
 		{http.MethodDelete, "/rooms/{room}/blocked/{who}", a.change(rooms.ListBlocked, false)},
+		{http.MethodGet, "/friends", a.friendsGet},
+		{http.MethodPost, "/friends", a.friendsAsk},
+		{http.MethodPut, "/friends/{id}", a.friendsAccept},
+		{http.MethodDelete, "/friends/{id}", a.friendsEnd},
 		{http.MethodPost, "/tickets", a.ticket},
 	} {
 		if prefix != apiPath && route.path == "/tickets" {
@@ -76,6 +83,10 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		{rooms.ErrForbidden, http.StatusForbidden, "forbidden"},
 		{rooms.ErrInvalid, http.StatusBadRequest, "invalid"},
 		{rooms.ErrTooMany, http.StatusConflict, "too_many"},
+		{friends.ErrSelf, http.StatusBadRequest, "self"},
+		{friends.ErrTooMany, http.StatusConflict, "too_many"},
+		{friends.ErrTooOften, http.StatusTooManyRequests, "too_often"},
+		{friends.ErrNotFound, http.StatusNotFound, "no_request"},
 	} {
 		if errors.Is(err, known.err) {
 			send(w, known.status, map[string]string{"error": known.name, "message": err.Error()})
@@ -130,6 +141,29 @@ func (a *api) change(list rooms.List, on bool) handler {
 	return func(r *http.Request, me string) (any, error) {
 		return nil, a.rooms.Change(r.Context(), me, r.PathValue("room"), list, r.PathValue("who"), on)
 	}
+}
+
+func (a *api) friendsGet(r *http.Request, me string) (any, error) {
+	return a.friends.List(r.Context(), me)
+}
+
+func (a *api) friendsAsk(r *http.Request, me string) (any, error) {
+	var in struct {
+		Username string `json:"username"`
+	}
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+
+	return nil, a.friends.Ask(r.Context(), me, strings.TrimSpace(in.Username))
+}
+
+func (a *api) friendsAccept(r *http.Request, me string) (any, error) {
+	return nil, a.friends.Accept(r.Context(), me, r.PathValue("id"))
+}
+
+func (a *api) friendsEnd(r *http.Request, me string) (any, error) {
+	return nil, a.friends.End(r.Context(), me, r.PathValue("id"))
 }
 
 func (a *api) ticket(r *http.Request, me string) (any, error) {

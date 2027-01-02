@@ -1,4 +1,4 @@
-import { call, Problem, web, type Info, type Me } from '@/lib/api';
+import { call, Problem, web, type Friends, type Info, type Me } from '@/lib/api';
 
 export const route = $state({ path: location.pathname, query: location.search });
 
@@ -31,7 +31,7 @@ export function safe(to: string | null) {
   return url.origin === location.origin ? url.pathname + url.search : '';
 }
 
-export const session = $state<{ info: Info | null; me: Me | null; error: string }>({ info: null, me: null, error: '' });
+export const session = $state<{ info: Info | null; me: Me | null; error: string; asked: number }>({ info: null, me: null, error: '', asked: 0 });
 
 export async function load() {
   session.error = '';
@@ -39,6 +39,9 @@ export async function load() {
     const info = await web<Info>('GET', '/info');
     session.me = info.session ? await who() : null;
     session.info = info;
+    // How many want to be a friend, for the tab.
+    session.asked = 0;
+    if (session.me) web<Friends>('GET', '/friends').then((list) => (session.asked = list.asked.length), () => {});
   } catch (e) {
     session.error = e instanceof Error ? e.message : String(e);
   }

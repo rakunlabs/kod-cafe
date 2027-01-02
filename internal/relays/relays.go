@@ -174,6 +174,22 @@ func (r *Relays) Recent(ctx context.Context) []State {
 	return r.last
 }
 
+// Inside returns the accounts of the guests, by room.
+func (r *Relays) Inside(ctx context.Context) map[string][]string {
+	out := map[string][]string{}
+	for _, state := range r.States(ctx) {
+		for _, room := range state.Rooms {
+			for _, guest := range room.Guests {
+				if guest.Account != nil {
+					out[room.ID] = append(out[room.ID], guest.Account.ID)
+				}
+			}
+		}
+	}
+
+	return out
+}
+
 // CloseRoom ends a room, which can't open again for a while.
 func (r *Relays) CloseRoom(ctx context.Context, relay, room string, during time.Duration) error {
 	return r.end(ctx, relay, "rooms/"+url.PathEscape(room), nil, during)

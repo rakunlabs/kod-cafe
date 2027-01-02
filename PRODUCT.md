@@ -26,6 +26,8 @@ The files stay on the computer of the owner. What goes through the server is enc
 
 - Shared rooms need the editor. Nothing can be edited in the browser.
 - The server never learns what a project is called, so a room only has an ID here.
+- This server decides who may enter a room, and the kod of its owner what they may do in it. So nobody gets the right to write from a server.
+- Friends are there to open rooms to them. There are no profiles, feeds or messages.
 - Each person can bring several AI agents of their own over MCP. There is no AI chat in kod.
 - kod is at an early stage and has no release yet (January 2027).
 - The pages are in English.

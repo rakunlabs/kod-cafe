@@ -20,6 +20,7 @@ import (
 	authkit "github.com/rakunlabs/kod-cafe/internal/auth"
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
 	"github.com/rakunlabs/kod-cafe/internal/config"
+	"github.com/rakunlabs/kod-cafe/internal/friends"
 	"github.com/rakunlabs/kod-cafe/internal/limit"
 	"github.com/rakunlabs/kod-cafe/internal/mail"
 	"github.com/rakunlabs/kod-cafe/internal/providers"
@@ -58,6 +59,7 @@ type web struct {
 	providers *providers.Service
 	relays    *relays.Relays
 	rooms     *rooms.Service
+	friends   *friends.Service
 	mail      *mail.Service
 	limit     *limit.Limiter
 	users     *store.Store
@@ -176,8 +178,8 @@ func (p *web) mount(mux *ada.Server) {
 		mux.HandleWithMethod(route.method, webPath+route.path, reply(route.do), route.guard...)
 	}
 
-	// The rooms of one's own are the same as for kod.
-	newAPI(p.rooms).mount(mux, webPath, user)
+	// Friends and the rooms of one's own are the same as for kod.
+	newAPI(p.rooms, p.friends).mount(mux, webPath, user)
 }
 
 func (p *web) admin(

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -29,6 +30,8 @@ const (
 	AccessAnyone Access = "anyone"
 	// AccessAccounts lets in everybody with an account.
 	AccessAccounts Access = "accounts"
+	// AccessFriends lets in the friends of the owner.
+	AccessFriends Access = "friends"
 	// AccessChosen lets in the accounts in ListPeople.
 	AccessChosen Access = "chosen"
 )
@@ -85,6 +88,7 @@ type Store interface {
 	List(ctx context.Context, room string, list List) ([]User, error)
 	Add(ctx context.Context, room, user string, list List) error
 	Remove(ctx context.Context, room, user string, list List) error
+	AreFriends(ctx context.Context, a, b string) (bool, error)
 }
 
 // Finder looks for accounts. It returns ErrNoUser for unknown ones.
@@ -96,6 +100,10 @@ type Finder interface {
 // Shut ends the connections of an account in a room.
 type Shut func(ctx context.Context, account, room string)
 
+// Inside says which accounts are in which rooms now, as far as the relays
+// tell.
+type Inside func(ctx context.Context) map[string][]string
+
 // Service is what the API uses.
 type Service struct {
 	store  Store
@@ -104,13 +112,14 @@ type Service struct {
 	issuer string
 	relays atomic.Pointer[[]string]
 	shut   Shut
+	inside Inside
 	now    func() time.Time
 }
 
 // New returns a Service. issuer is the public address of this server, and
 // relays are those that tickets may be for.
 func New(
-	store Store, users Finder, signer *ticket.Signer, issuer string, relays []string, shut Shut,
+	store Store, users Finder, signer *ticket.Signer, issuer string, relays []string, shut Shut, inside Inside,
 ) *Service {
 	s := &Service{
 		store:  store,
@@ -118,6 +127,7 @@ func New(
 		signer: signer,
 		issuer: strings.TrimRight(issuer, "/"),
 		shut:   shut,
+		inside: inside,
 		now:    time.Now,
 	}
 	s.SetRelays(relays)
@@ -147,7 +157,7 @@ func ValidID(id string) bool {
 
 // Put makes a room or changes who gets in. The first who does so owns it.
 func (s *Service) Put(ctx context.Context, me, id string, access Access) error {
-	if !ValidID(id) || !slices.Contains([]Access{AccessAnyone, AccessAccounts, AccessChosen}, access) {
+	if !ValidID(id) || !slices.Contains([]Access{AccessAnyone, AccessAccounts, AccessFriends, AccessChosen}, access) {
 		return ErrInvalid
 	}
 
@@ -177,7 +187,59 @@ func (s *Service) Put(ctx context.Context, me, id string, access Access) error {
 		return nil
 	}
 
-	return s.store.SetAccess(ctx, id, access)
+	if err := s.store.SetAccess(ctx, id, access); err != nil {
+		return err
+	}
+	s.lookAgain(ctx, *room)
+
+	return nil
+}
+
+// lookAgain ends the connections of accounts that may not be in these rooms
+// any more. Nobody waits for it.
+func (s *Service) lookAgain(ctx context.Context, these ...Room) {
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		inside := s.inside(ctx)
+		for _, old := range these {
+			if len(inside[old.ID]) == 0 {
+				continue
+			}
+
+			room, err := s.store.Room(ctx, old.ID)
+			for _, who := range inside[old.ID] {
+				ok := true
+				if err == nil {
+					ok, err = s.mayHave(ctx, who, room, RoleGuest)
+				}
+				if err == nil && !ok {
+					s.shut(ctx, who, room.ID)
+				}
+			}
+			if err != nil {
+				slog.WarnContext(ctx, "look who is in a room", "error", err)
+			}
+		}
+	}()
+}
+
+// FriendsEnded is for two who are no friends any more.
+func (s *Service) FriendsEnded(ctx context.Context, a, b string) {
+	var open []Room
+	for _, owner := range []string{a, b} {
+		mine, err := s.store.RoomsOf(ctx, owner)
+		if err != nil {
+			slog.WarnContext(ctx, "list rooms after a friendship", "error", err)
+		}
+		for _, room := range mine {
+			if room.Access == AccessFriends {
+				open = append(open, room)
+			}
+		}
+	}
+	if len(open) > 0 {
+		s.lookAgain(ctx, open...)
+	}
 }
 
 // Info is what the owner sees.
@@ -225,7 +287,8 @@ func (s *Service) Delete(ctx context.Context, me, id string) error {
 // a username for ListPeople, and an ID for ListBlocked: those come from
 // tickets, and stay the same when somebody changes their name.
 func (s *Service) Change(ctx context.Context, me, id string, list List, who string, on bool) error {
-	if _, err := s.own(ctx, me, id); err != nil {
+	room, err := s.own(ctx, me, id)
+	if err != nil {
 		return err
 	}
 
@@ -240,7 +303,14 @@ func (s *Service) Change(ctx context.Context, me, id string, list List, who stri
 	}
 
 	if !on {
-		return s.store.Remove(ctx, id, user.ID, list)
+		if err := s.store.Remove(ctx, id, user.ID, list); err != nil {
+			return err
+		}
+		if list == ListPeople {
+			s.lookAgain(ctx, *room)
+		}
+
+		return nil
 	}
 	if user.ID == me {
 		return fmt.Errorf("%w: it is your own room", ErrInvalid)
@@ -315,11 +385,14 @@ func (s *Service) mayHave(ctx context.Context, me string, room *Room, role strin
 	if err != nil || blocked {
 		return false, err
 	}
-	if room.Access != AccessChosen {
+	switch room.Access {
+	case AccessChosen:
+		return s.store.Listed(ctx, room.ID, me, ListPeople)
+	case AccessFriends:
+		return s.store.AreFriends(ctx, room.OwnerID, me)
+	default:
 		return true, nil
 	}
-
-	return s.store.Listed(ctx, room.ID, me, ListPeople)
 }
 
 func (s *Service) own(ctx context.Context, me, id string) (*Room, error) {

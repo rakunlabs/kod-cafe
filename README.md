@@ -100,6 +100,12 @@ From one internet address, 30 accounts an hour are possible, and one mail addres
 
 The password of the SMTP server and the key of Nightmail are encrypted like the client secrets below, so enter them again after changing `ticket_key`.
 
+## Friends and who may enter
+
+People ask each other at `/friends`, by username. Who says no is not told to the other one, who also can't ask again and again. Somebody who asks can see from the answer whether a username exists. An account can ask 30 people an hour.
+
+The owner chooses at `/rooms` or in the panel of kod who may enter a room: everybody with the link, everybody with an account, friends, or people on a list. It is the same setting in both places. Who may not enter any more is disconnected at once, if this server knows the [admin key](#open-rooms) of `kod-server`. What guests may do in a room is decided by the kod of the owner, not here.
+
 ## Open rooms
 
 Administrators see at `/admin/rooms` which rooms are open, whose they are and how much goes through them. They can close a room or remove somebody for an hour. For that, start `kod-server` with a key:
@@ -168,6 +174,7 @@ The pages are written in Svelte and Tailwind, in `_ui`, and become a part of the
 | `internal/providers` | Signing in with Google, GitHub and others |
 | `internal/seal` | Encrypts secrets and cookies |
 | `_ui` | The pages |
+| `internal/friends` | Who is a friend of whom |
 | `internal/server` | The API for kod and for the pages |
 | `internal/store` | The database |
 | `internal/auth`, `internal/store/auth` | Accounts and sign-in, from the [Auth Kit of ada](https://github.com/rakunlabs/ada/tree/main/_examples/authkit) |

@@ -5,6 +5,7 @@
 
   const own = [
     { to: '/rooms', label: 'Rooms' },
+    { to: '/friends', label: 'Friends' },
     { to: '/account', label: 'Account' },
   ];
   const admin = [
@@ -17,8 +18,8 @@
   const inAdmin = $derived(route.path.startsWith('/admin/'));
 </script>
 
-{#snippet tab(to: string, label: string, active: boolean)}
-  <a href={to} aria-current={active ? 'page' : undefined} class="rounded-md px-2.5 py-1 text-sm whitespace-nowrap {active ? 'bg-layer-2 text-text' : 'text-muted hover:bg-hover hover:text-text'}">{label}</a>
+{#snippet tab(to: string, label: string, active: boolean, count = 0)}
+  <a href={to} aria-current={active ? 'page' : undefined} class="rounded-md px-2.5 py-1 text-sm whitespace-nowrap {active ? 'bg-layer-2 text-text' : 'text-muted hover:bg-hover hover:text-text'}">{label}{#if count}<span class="ml-1.5 rounded bg-accent px-1.5 text-xs font-medium text-white tabular-nums">{count}<span class="sr-only"> want to be your friend</span></span>{/if}</a>
 {/snippet}
 
 <header class="border-b border-line bg-deep">
@@ -26,7 +27,7 @@
     <a href="/" class="flex items-center gap-2 font-semibold"><Logo />{session.info?.name ?? 'kod.cafe'}</a>
     {#if session.me}
       <nav aria-label="Pages" class="order-last -mx-2.5 flex w-full gap-1 overflow-x-auto sm:order-none sm:mx-0 sm:w-auto">
-        {#each own as page (page.to)}{@render tab(page.to, page.label, route.path.startsWith(page.to))}{/each}
+        {#each own as page (page.to)}{@render tab(page.to, page.label, route.path.startsWith(page.to), page.to === '/friends' ? session.asked : 0)}{/each}
         {#if mine.length}{@render tab(mine[0].to, 'Administration', inAdmin)}{/if}
       </nav>
     {/if}

@@ -21,6 +21,7 @@ import (
 	authkit "github.com/rakunlabs/kod-cafe/internal/auth"
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
 	"github.com/rakunlabs/kod-cafe/internal/config"
+	"github.com/rakunlabs/kod-cafe/internal/friends"
 	"github.com/rakunlabs/kod-cafe/internal/limit"
 	"github.com/rakunlabs/kod-cafe/internal/mail"
 	"github.com/rakunlabs/kod-cafe/internal/providers"
@@ -37,6 +38,9 @@ const (
 	apiPath  = "/api/kod/v1"
 	scope    = "kod"
 	clientID = "kod"
+
+	// maxFriends is how many people an account can ask in an hour.
+	maxFriends = 30
 
 	// refreshTTL is how long kod stays signed in.
 	refreshTTL = 180 * 24 * time.Hour
@@ -150,7 +154,10 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 	})
 
 	kit.Mount(mux)
-	pages.rooms = rooms.New(st, finder{kit.Users}, signer, external, addresses, control.Shut)
+	pages.rooms = rooms.New(st, finder{kit.Users}, signer, external, addresses, control.Shut, control.Inside)
+	pages.friends = friends.New(st, finder{kit.Users}, func(me string) bool {
+		return limiter.Allow("friends of "+me, maxFriends)
+	}, pages.rooms.FriendsEnded)
 	pages.addresses = addresses
 	if err := pages.loadRelays(ctx); err != nil {
 		_ = kit.Close()
@@ -162,7 +169,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 	// Only tokens have the scope, so a web page can't use the session of a
 	// browser here.
 	guard := append(kit.API(), authz.RequireScope(scope))
-	newAPI(pages.rooms).mount(mux, apiPath, guard)
+	newAPI(pages.rooms, pages.friends).mount(mux, apiPath, guard)
 
 	if err := mountUI(mux); err != nil {
 		_ = kit.Close()

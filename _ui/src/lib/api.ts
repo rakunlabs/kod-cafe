@@ -62,7 +62,7 @@ export type Me = {
   permissions: string[];
   has_password: boolean;
 };
-export type Access = 'anyone' | 'accounts' | 'chosen';
+export type Access = 'anyone' | 'accounts' | 'friends' | 'chosen';
 export type Account = { id: string; name: string };
 export type OpenRoom = {
   room: string;
@@ -73,3 +73,4 @@ export type OpenRoom = {
 };
 export type Room = { id: string; access: Access; created: number; open: OpenRoom | null };
 export type Person = { id: string; username: string; name: string };
+export type Friends = { friends: Person[]; asked: Person[]; waiting: Person[] };

@@ -8,6 +8,7 @@
   import Authorize from '@/pages/Authorize.svelte';
   import Code from '@/pages/Code.svelte';
   import Email from '@/pages/Email.svelte';
+  import Friends from '@/pages/Friends.svelte';
   import Home from '@/pages/Home.svelte';
   import Login from '@/pages/Login.svelte';
   import Password from '@/pages/Password.svelte';
@@ -33,6 +34,7 @@
     '/authorize': { page: Authorize, bare: true, needs: '' },
     '/account/email': { page: Email, bare: true, needs: '' },
     '/rooms': { page: Rooms, needs: '' },
+    '/friends': { page: Friends, needs: '' },
     '/account': { page: Account, needs: '' },
     '/admin/rooms': { page: OpenRooms, needs: 'rooms:write' },
     '/admin/users': { page: Users, needs: 'users:read' },
