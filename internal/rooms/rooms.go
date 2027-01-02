@@ -89,6 +89,8 @@ type Store interface {
 	Add(ctx context.Context, room, user string, list List) error
 	Remove(ctx context.Context, room, user string, list List) error
 	AreFriends(ctx context.Context, a, b string) (bool, error)
+	// DeleteInvitation is for who is blocked.
+	DeleteInvitation(ctx context.Context, room, to string) (bool, error)
 }
 
 // Finder looks for accounts. It returns ErrNoUser for unknown ones.
@@ -328,6 +330,9 @@ func (s *Service) Change(ctx context.Context, me, id string, list List, who stri
 		return err
 	}
 	if list == ListBlocked {
+		if _, err := s.store.DeleteInvitation(ctx, id, user.ID); err != nil {
+			return err
+		}
 		s.shut(ctx, user.ID, id)
 	}
 

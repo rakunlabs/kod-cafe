@@ -434,3 +434,5 @@ func TestSignIn(t *testing.T) {
 	a.want(http.StatusUnauthorized, again, http.MethodGet, "/me", nil)
 	a.want(http.StatusUnauthorized, ada, http.MethodGet, "/me", nil)
 }
+
+func decode(from io.Reader, into any) error { return json.NewDecoder(from).Decode(into) }

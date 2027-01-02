@@ -21,6 +21,7 @@ import (
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
 	"github.com/rakunlabs/kod-cafe/internal/config"
 	"github.com/rakunlabs/kod-cafe/internal/friends"
+	"github.com/rakunlabs/kod-cafe/internal/invites"
 	"github.com/rakunlabs/kod-cafe/internal/limit"
 	"github.com/rakunlabs/kod-cafe/internal/mail"
 	"github.com/rakunlabs/kod-cafe/internal/providers"
@@ -60,6 +61,7 @@ type web struct {
 	relays    *relays.Relays
 	rooms     *rooms.Service
 	friends   *friends.Service
+	invites   *invites.Service
 	mail      *mail.Service
 	limit     *limit.Limiter
 	users     *store.Store
@@ -179,7 +181,7 @@ func (p *web) mount(mux *ada.Server) {
 	}
 
 	// Friends and the rooms of one's own are the same as for kod.
-	newAPI(p.rooms, p.friends).mount(mux, webPath, user)
+	newAPI(p.rooms, p.friends, p.invites).mount(mux, webPath, user)
 }
 
 func (p *web) admin(

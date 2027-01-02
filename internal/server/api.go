@@ -11,6 +11,7 @@ import (
 	"github.com/rakunlabs/ada/middleware/auth/identity"
 
 	"github.com/rakunlabs/kod-cafe/internal/friends"
+	"github.com/rakunlabs/kod-cafe/internal/invites"
 	"github.com/rakunlabs/kod-cafe/internal/rooms"
 )
 
@@ -20,9 +21,12 @@ const maxBody = 16 << 10
 type api struct {
 	rooms   *rooms.Service
 	friends *friends.Service
+	invites *invites.Service
 }
 
-func newAPI(rooms *rooms.Service, friends *friends.Service) *api { return &api{rooms, friends} }
+func newAPI(rooms *rooms.Service, friends *friends.Service, invites *invites.Service) *api {
+	return &api{rooms, friends, invites}
+}
 
 // handler does something for the account me, and returns what to answer. nil
 // means that there is nothing to say.
@@ -47,9 +51,16 @@ func (a *api) mount(mux *ada.Server, prefix string, guard []func(http.Handler) h
 		{http.MethodPost, "/friends", a.friendsAsk},
 		{http.MethodPut, "/friends/{id}", a.friendsAccept},
 		{http.MethodDelete, "/friends/{id}", a.friendsEnd},
+		{http.MethodGet, "/friends/{id}/keys", a.friendKeys},
+		{http.MethodGet, "/devices", a.devices},
+		{http.MethodDelete, "/devices/{key}", a.deviceForget},
+		{http.MethodGet, "/invitations", a.invitations},
+		{http.MethodDelete, "/invitations/{room}", a.refuse},
+		{http.MethodPut, "/rooms/{room}/invitations/{id}", a.invite},
 		{http.MethodPost, "/tickets", a.ticket},
 	} {
-		if prefix != apiPath && route.path == "/tickets" {
+		// Only kod can encrypt an invitation.
+		if prefix != apiPath && (route.path == "/tickets" || strings.HasSuffix(route.path, "/invitations/{id}")) {
 			continue
 		}
 		mux.HandleWithMethod(route.method, prefix+route.path, answer(route.do), guard...)
@@ -87,6 +98,14 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		{friends.ErrTooMany, http.StatusConflict, "too_many"},
 		{friends.ErrTooOften, http.StatusTooManyRequests, "too_often"},
 		{friends.ErrNotFound, http.StatusNotFound, "no_request"},
+		{invites.ErrInvalid, http.StatusBadRequest, "invalid"},
+		{invites.ErrNoFriend, http.StatusForbidden, "no_friend"},
+		{invites.ErrNoDevice, http.StatusConflict, "no_computer"},
+		{invites.ErrBlocked, http.StatusConflict, "blocked"},
+		{invites.ErrTooOften, http.StatusTooManyRequests, "too_often"},
+		{invites.ErrNotFound, http.StatusNotFound, "no_invitation"},
+		{invites.ErrNotUsed, http.StatusNotFound, "no_computer"},
+		{invites.ErrNotYourOwn, http.StatusForbidden, "forbidden"},
 	} {
 		if errors.Is(err, known.err) {
 			send(w, known.status, map[string]string{"error": known.name, "message": err.Error()})
@@ -164,6 +183,37 @@ func (a *api) friendsAccept(r *http.Request, me string) (any, error) {
 
 func (a *api) friendsEnd(r *http.Request, me string) (any, error) {
 	return nil, a.friends.End(r.Context(), me, r.PathValue("id"))
+}
+
+func (a *api) friendKeys(r *http.Request, me string) (any, error) {
+	return a.invites.KeysOf(r.Context(), me, r.PathValue("id"))
+}
+
+func (a *api) devices(r *http.Request, me string) (any, error) {
+	return a.invites.Devices(r.Context(), me)
+}
+
+func (a *api) deviceForget(r *http.Request, me string) (any, error) {
+	return nil, a.invites.Forget(r.Context(), me, r.PathValue("key"))
+}
+
+func (a *api) invitations(r *http.Request, me string) (any, error) {
+	return a.invites.For(r.Context(), me, r.URL.Query().Get("key"))
+}
+
+func (a *api) refuse(r *http.Request, me string) (any, error) {
+	return nil, a.invites.Refuse(r.Context(), me, r.PathValue("room"))
+}
+
+func (a *api) invite(r *http.Request, me string) (any, error) {
+	var in struct {
+		Boxes map[string]string `json:"boxes"`
+	}
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+
+	return nil, a.invites.Invite(r.Context(), me, r.PathValue("room"), r.PathValue("id"), in.Boxes)
 }
 
 func (a *api) ticket(r *http.Request, me string) (any, error) {

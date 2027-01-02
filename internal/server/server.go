@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
 	"github.com/rakunlabs/kod-cafe/internal/config"
 	"github.com/rakunlabs/kod-cafe/internal/friends"
+	"github.com/rakunlabs/kod-cafe/internal/invites"
 	"github.com/rakunlabs/kod-cafe/internal/limit"
 	"github.com/rakunlabs/kod-cafe/internal/mail"
 	"github.com/rakunlabs/kod-cafe/internal/providers"
@@ -41,6 +43,9 @@ const (
 
 	// maxFriends is how many people an account can ask in an hour.
 	maxFriends = 30
+	// maxInvites is how many invitations an account can send in an hour. kod
+	// sends them again when the link changes.
+	maxInvites = 200
 
 	// refreshTTL is how long kod stays signed in.
 	refreshTTL = 180 * 24 * time.Hour
@@ -157,7 +162,15 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 	pages.rooms = rooms.New(st, finder{kit.Users}, signer, external, addresses, control.Shut, control.Inside)
 	pages.friends = friends.New(st, finder{kit.Users}, func(me string) bool {
 		return limiter.Allow("friends of "+me, maxFriends)
-	}, pages.rooms.FriendsEnded)
+	}, func(ctx context.Context, a, b string) {
+		if err := pages.invites.FriendsEnded(ctx, a, b); err != nil {
+			slog.ErrorContext(ctx, "end invitations", "error", err)
+		}
+		pages.rooms.FriendsEnded(ctx, a, b)
+	})
+	pages.invites = invites.New(st, func(me string) bool {
+		return limiter.Allow("invitations of "+me, maxInvites)
+	})
 	pages.addresses = addresses
 	if err := pages.loadRelays(ctx); err != nil {
 		_ = kit.Close()
@@ -169,7 +182,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 	// Only tokens have the scope, so a web page can't use the session of a
 	// browser here.
 	guard := append(kit.API(), authz.RequireScope(scope))
-	newAPI(pages.rooms, pages.friends).mount(mux, apiPath, guard)
+	newAPI(pages.rooms, pages.friends, pages.invites).mount(mux, apiPath, guard)
 
 	if err := mountUI(mux); err != nil {
 		_ = kit.Close()

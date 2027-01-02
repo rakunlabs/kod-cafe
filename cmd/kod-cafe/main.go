@@ -11,6 +11,7 @@ import (
 	"github.com/rakunlabs/logi"
 
 	"github.com/rakunlabs/kod-cafe/internal/config"
+	"github.com/rakunlabs/kod-cafe/internal/invites"
 	"github.com/rakunlabs/kod-cafe/internal/server"
 	"github.com/rakunlabs/kod-cafe/internal/store"
 	"github.com/rakunlabs/kod-cafe/internal/ticket"
@@ -89,7 +90,7 @@ func run(ctx context.Context) error {
 	return nil
 }
 
-// clean deletes old codes and tokens.
+// clean deletes old codes, tokens and invitations.
 func clean(ctx context.Context, st *store.Store) {
 	tick := time.NewTicker(cleanEvery)
 	defer tick.Stop()
@@ -101,6 +102,9 @@ func clean(ctx context.Context, st *store.Store) {
 		case now := <-tick.C:
 			if err := st.DeleteExpired(ctx, now); err != nil {
 				slog.Warn("delete expired tokens", "error", err)
+			}
+			if err := st.DeleteOldInvitations(ctx, now.Add(-invites.Lasts)); err != nil {
+				slog.Warn("delete old invitations", "error", err)
 			}
 		}
 	}

@@ -106,6 +106,14 @@ People ask each other at `/friends`, by username. Who says no is not told to the
 
 The owner chooses at `/rooms` or in the panel of kod who may enter a room: everybody with the link, everybody with an account, friends, or people on a list. It is the same setting in both places. Who may not enter any more is disconnected at once, if this server knows the [admin key](#open-rooms) of `kod-server`. What guests may do in a room is decided by the kod of the owner, not here.
 
+## Invitations
+
+The owner of a room invites friends in the panel of kod, and the invitation shows up in the kod of the friend. It has the link in it, and with that the key of the room, so kod encrypts it for the computers of the friend. This server only passes it on, and sees who invites whom to which room.
+
+But it also says which computers somebody has. A server that lies could add one of its own. So kod shows a code for each new computer and asks before it sends anything there. Who compares the codes, such as on the phone, doesn't have to believe the server. People see their computers and the codes at `/account`.
+
+An invitation lasts a week. It is gone once the friendship, the room or the access to it ends. Signing out everywhere forgets all computers.
+
 ## Open rooms
 
 Administrators see at `/admin/rooms` which rooms are open, whose they are and how much goes through them. They can close a room or remove somebody for an hour. For that, start `kod-server` with a key:
@@ -175,6 +183,7 @@ The pages are written in Svelte and Tailwind, in `_ui`, and become a part of the
 | `internal/seal` | Encrypts secrets and cookies |
 | `_ui` | The pages |
 | `internal/friends` | Who is a friend of whom |
+| `internal/invites` | Invitations between friends, and their computers |
 | `internal/server` | The API for kod and for the pages |
 | `internal/store` | The database |
 | `internal/auth`, `internal/store/auth` | Accounts and sign-in, from the [Auth Kit of ada](https://github.com/rakunlabs/ada/tree/main/_examples/authkit) |

@@ -1,19 +1,21 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { said, web, type Friends, type Person } from '@/lib/api';
+  import { said, web, type Friends, type Invitation, type Person } from '@/lib/api';
   import Confirm from '@/lib/Confirm.svelte';
+  import { day } from '@/lib/format';
   import Notice from '@/lib/Notice.svelte';
   import Page from '@/lib/Page.svelte';
   import { session } from '@/lib/state.svelte';
 
   let list = $state<Friends | null>(null);
+  let invitations = $state<Invitation[]>([]);
   let name = $state('');
   let error = $state('');
   let notice = $state('');
   let busy = $state(false);
 
   async function load() {
-    list = await web<Friends>('GET', '/friends');
+    [list, invitations] = await Promise.all([web<Friends>('GET', '/friends'), web<Invitation[]>('GET', '/invitations')]);
     session.asked = list.asked.length;
   }
   onMount(() => {
@@ -47,7 +49,7 @@
   const end = (one: Person) => change(() => web('DELETE', `/friends/${one.id}`));
 </script>
 
-<Page title="Friends" text="Friends can enter the rooms that you open to them. They still need the invitation that you send them.">
+<Page title="Friends" text="Friends can enter the rooms that you open to them. Invite them in the room panel of kod, and the invitation shows up in theirs.">
   <div class="max-w-md space-y-10">
     <form class="space-y-3" onsubmit={ask}>
       <label class="block text-sm font-medium" for="friend">Add a friend</label>
@@ -71,6 +73,20 @@
                 <span class="min-w-0 flex-1 truncate">{one.username}</span>
                 <button class="btn btn-small btn-main" disabled={busy} aria-label="Accept {one.username}" onclick={() => accept(one)}>Accept</button>
                 <button class="btn btn-small" disabled={busy} aria-label="Refuse {one.username}" onclick={() => end(one)}>Refuse</button>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {#if invitations.length}
+        <section aria-labelledby="invitations">
+          <h2 id="invitations" class="text-lg">Invitations to rooms</h2>
+          <p class="mt-1 text-muted">Open kod to join. Only it can read them, so this page doesn't know what the project is called.</p>
+          <ul class="rows mt-3 border-y border-line">
+            {#each invitations as one (one.room)}
+              <li class="flex min-h-13 items-center justify-between gap-2 py-2">
+                <span class="min-w-0 truncate">{one.from.username} <span class="text-sm text-muted">{day(one.created)}</span></span>
+                <button class="btn btn-small" disabled={busy} aria-label="Refuse the invitation of {one.from.username}" onclick={() => change(() => web('DELETE', `/invitations/${one.room}`))}>Refuse</button>
               </li>
             {/each}
           </ul>

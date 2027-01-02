@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { call, said, web, type Connection } from '@/lib/api';
   import Brand from '@/lib/Brand.svelte';
+  import Computers from '@/lib/Computers.svelte';
   import Confirm from '@/lib/Confirm.svelte';
   import Field from '@/lib/Field.svelte';
   import Notice from '@/lib/Notice.svelte';
@@ -119,6 +120,8 @@
     {/if}
 
     <Second password={me.has_password && passwords} />
+
+    <Computers />
 
     <section aria-labelledby="signout">
       <h2 id="signout" class="text-lg">Other computers</h2>
