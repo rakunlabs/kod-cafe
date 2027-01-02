@@ -10,7 +10,7 @@ permissions:
 env:
   # The commit of kod that kod-server is built from. Its image only changes with this, so that an
   # update of the accounts alone doesn't break the rooms that are open.
-  KOD_COMMIT: f34b973ceed800851aa28998df337162d33d4b42c14a5dae47c18c7e946afddb
+  KOD_COMMIT: 05212fe69527e55442e93b1a52df2463c8767902aaff0577208d1d7319b01d58
 
 jobs:
   images:
