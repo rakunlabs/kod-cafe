@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Download from '@/lib/Download.svelte';
   import Sealed from '@/lib/Sealed.svelte';
   import { session } from '@/lib/state.svelte';
   import dark from '@/assets/room-dark.webp';
@@ -7,7 +8,7 @@
   const code = 'https://github.com/rakunlabs/kod';
   const steps = [
     { title: 'Open your folder', text: 'Make a room for it in kod. You choose whether others can write, and who may enter.' },
-    { title: 'Send the link', text: 'Whoever gets it opens it in their own kod. They need no copy of the project, and no language server.' },
+    { title: 'Invite the others', text: 'Send a link, or invite friends in kod with a click. They open the room in their own kod, and need no copy of the project, and no language server.' },
     { title: 'Work on it', text: 'You see the cursors of the others as they type. Undo only takes back what you have done yourself.' },
   ];
 </script>
@@ -70,10 +71,7 @@
 
   <section id="get" class="mx-auto mt-24 max-w-5xl scroll-mt-8 px-5" aria-labelledby="get-title">
     <h2 id="get-title" class="text-3xl">Get kod</h2>
-    <p class="mt-4 max-w-[62ch] text-muted">kod is at an early stage and has no release yet, so for now you build it yourself. It runs on Linux, macOS and Windows, and needs <a class="link" href="https://rustup.rs">Rust</a> and <a class="link" href="https://ziglang.org/download/">Zig</a> for that. <a class="link" href="{code}#develop">The README</a> has the details.</p>
-    <pre class="mt-5 overflow-x-auto rounded-lg border border-line-strong bg-deep px-5 py-4 font-mono text-[14px] leading-7"><code>git clone {code}
-cd kod
-make build</code></pre>
+    <Download />
   </section>
 
   <section class="mx-auto mt-24 mb-20 max-w-5xl px-5" aria-labelledby="own">
@@ -86,6 +84,6 @@ make build</code></pre>
 <footer class="border-t border-line">
   <div class="mx-auto flex max-w-5xl flex-wrap justify-between gap-3 px-5 py-6 text-sm text-muted">
     <span>{session.info?.name ?? 'kod.cafe'}{session.info?.version && session.info.version !== 'v0.0.0' ? ' ' + session.info.version : ''}</span>
-    <a class="link" href="{code}-cafe/issues">Report a problem</a>
+    <span class="flex gap-6"><a class="link" href="/privacy">Privacy</a><a class="link" href="{code}-cafe/issues">Report a problem</a></span>
   </div>
 </footer>

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/rakunlabs/kod-cafe/internal/ticket"
 )
@@ -20,6 +21,7 @@ import (
 const (
 	MaxRooms = 200
 	MaxUsers = 500
+	maxName  = 60
 )
 
 // Access says which accounts get a ticket for a guest.
@@ -65,6 +67,8 @@ type Room struct {
 	ID      string
 	OwnerID string
 	Access  Access
+	// Name is what the owner calls it on the web page.
+	Name string
 	// Created is in milliseconds since 1970.
 	Created int64
 }
@@ -83,6 +87,7 @@ type Store interface {
 	RoomsOf(ctx context.Context, ownerID string) ([]Room, error)
 	CountRooms(ctx context.Context, ownerID string) (int, error)
 	SetAccess(ctx context.Context, id string, access Access) error
+	SetRoomName(ctx context.Context, id, name string) error
 	DeleteRoom(ctx context.Context, id string) error
 	Listed(ctx context.Context, room, user string, list List) (bool, error)
 	List(ctx context.Context, room string, list List) ([]User, error)
@@ -274,6 +279,20 @@ func (s *Service) Get(ctx context.Context, me, id string) (*Info, error) {
 	}
 
 	return &Info{Access: room.Access, People: people, Blocked: blocked}, nil
+}
+
+// Rename changes what the owner calls a room. An empty name takes it away.
+func (s *Service) Rename(ctx context.Context, me, id, name string) error {
+	if _, err := s.own(ctx, me, id); err != nil {
+		return err
+	}
+
+	name = strings.TrimSpace(name)
+	if len([]rune(name)) > maxName || strings.ContainsFunc(name, unicode.IsControl) {
+		return fmt.Errorf("%w: a name has at most %d letters", ErrInvalid, maxName)
+	}
+
+	return s.store.SetRoomName(ctx, id, name)
 }
 
 // Delete forgets a room of one's own.

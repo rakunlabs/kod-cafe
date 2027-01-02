@@ -29,7 +29,7 @@ The files stay on the computer of the owner. What goes through the server is enc
 - This server decides who may enter a room, and the kod of its owner what they may do in it. So nobody gets the right to write from a server.
 - Friends are there to open rooms to them and to invite them. There are no profiles, feeds or messages.
 - Each person can bring several AI agents of their own over MCP. There is no AI chat in kod.
-- kod is at an early stage and has no release yet (January 2027).
+- kod is at an early stage. The first release is 0.1.0 of January 2027, and its programs are not signed.
 - The pages are in English.
 
 ## Brand Commitments

@@ -44,7 +44,7 @@ func (s *Store) Room(ctx context.Context, id string) (*rooms.Room, error) {
 // RoomsOf returns those that somebody owns, the newest first.
 func (s *Store) RoomsOf(ctx context.Context, ownerID string) ([]rooms.Room, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, owner_id, access, created_at FROM rooms WHERE owner_id = $1 ORDER BY created_at DESC, id`, ownerID)
+		`SELECT id, owner_id, access, name, created_at FROM rooms WHERE owner_id = $1 ORDER BY created_at DESC, id`, ownerID)
 	if err != nil {
 		return nil, fmt.Errorf("list rooms; %w", err)
 	}
@@ -53,7 +53,7 @@ func (s *Store) RoomsOf(ctx context.Context, ownerID string) ([]rooms.Room, erro
 	var found []rooms.Room
 	for rows.Next() {
 		var room rooms.Room
-		if err := rows.Scan(&room.ID, &room.OwnerID, &room.Access, &room.Created); err != nil {
+		if err := rows.Scan(&room.ID, &room.OwnerID, &room.Access, &room.Name, &room.Created); err != nil {
 			return nil, fmt.Errorf("list rooms; %w", err)
 		}
 
@@ -83,6 +83,15 @@ func (s *Store) CountRooms(ctx context.Context, ownerID string) (int, error) {
 func (s *Store) SetAccess(ctx context.Context, id string, access rooms.Access) error {
 	if _, err := s.db.ExecContext(ctx, `UPDATE rooms SET access = $1 WHERE id = $2`, access, id); err != nil {
 		return fmt.Errorf("set access; %w", err)
+	}
+
+	return nil
+}
+
+// SetRoomName changes what the owner calls a room.
+func (s *Store) SetRoomName(ctx context.Context, id, name string) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE rooms SET name = $1 WHERE id = $2`, name, id); err != nil {
+		return fmt.Errorf("name room; %w", err)
 	}
 
 	return nil

@@ -6,6 +6,7 @@
   import Computers from '@/lib/Computers.svelte';
   import Confirm from '@/lib/Confirm.svelte';
   import Field from '@/lib/Field.svelte';
+  import Leave from '@/lib/Leave.svelte';
   import Notice from '@/lib/Notice.svelte';
   import Page from '@/lib/Page.svelte';
   import Second from '@/lib/Second.svelte';
@@ -149,5 +150,7 @@
       <Confirm label="Sign out everywhere else" question="kod has to sign in again then." disabled={busy} onyes={() => run('signout', () => web('POST', '/signout'), 'Done. Only this browser is signed in.')} />
       <div class="mt-3">{@render said_('signout')}</div>
     </section>
+
+    <Leave password={me.has_password && passwords} />
   </div>
 </Page>

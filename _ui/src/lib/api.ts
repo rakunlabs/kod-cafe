@@ -71,7 +71,7 @@ export type OpenRoom = {
   bytes: number;
   guests: { account: Account | null; since: number }[];
 };
-export type Room = { id: string; access: Access; created: number; open: OpenRoom | null };
+export type Room = { id: string; name: string; access: Access; created: number; open: OpenRoom | null };
 export type Person = { id: string; username: string; name: string };
 export type Invitation = { from: Person; room: string; created: number };
 export type Friends = { friends: Person[]; asked: Person[]; waiting: Person[] };

@@ -12,6 +12,7 @@
   import Home from '@/pages/Home.svelte';
   import Login from '@/pages/Login.svelte';
   import Password from '@/pages/Password.svelte';
+  import Privacy from '@/pages/Privacy.svelte';
   import Rooms from '@/pages/Rooms.svelte';
   import Welcome from '@/pages/Welcome.svelte';
   import Mail from '@/pages/admin/Mail.svelte';
@@ -34,6 +35,7 @@
     '/authorize': { page: Authorize, bare: true, needs: '' },
     '/account/email': { page: Email, bare: true, needs: '' },
     '/rooms': { page: Rooms, needs: '' },
+    '/privacy': { page: Privacy },
     '/friends': { page: Friends, needs: '' },
     '/account': { page: Account, needs: '' },
     '/admin/rooms': { page: OpenRooms, needs: 'rooms:write' },

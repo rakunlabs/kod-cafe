@@ -26,6 +26,7 @@ import (
 	"github.com/rakunlabs/kod-cafe/internal/mail"
 	"github.com/rakunlabs/kod-cafe/internal/providers"
 	"github.com/rakunlabs/kod-cafe/internal/relays"
+	"github.com/rakunlabs/kod-cafe/internal/releases"
 	"github.com/rakunlabs/kod-cafe/internal/rooms"
 	"github.com/rakunlabs/kod-cafe/internal/seal"
 	"github.com/rakunlabs/kod-cafe/internal/second"
@@ -62,6 +63,7 @@ type web struct {
 	rooms     *rooms.Service
 	friends   *friends.Service
 	invites   *invites.Service
+	kod       *releases.Latest
 	mail      *mail.Service
 	limit     *limit.Limiter
 	users     *store.Store
@@ -133,6 +135,7 @@ func (p *web) mount(mux *ada.Server) {
 		do           doing
 	}{
 		{http.MethodGet, "/info", own, p.info},
+		{http.MethodGet, "/kod", own, p.latestKod},
 		{http.MethodGet, "/welcome", own, p.welcome},
 		{http.MethodPost, "/welcome", own, p.signUp},
 
@@ -159,6 +162,9 @@ func (p *web) mount(mux *ada.Server) {
 		{http.MethodPost, "/email/confirm", user, p.emailDone},
 		{http.MethodGet, "/invitation-mail", user, p.invitedGet},
 		{http.MethodPut, "/invitation-mail", user, p.invitedSet},
+		{http.MethodGet, "/download", user, p.download},
+		{http.MethodPost, "/leave", user, p.leave},
+		{http.MethodPut, "/rooms/{room}/name", user, p.nameRoom},
 		{http.MethodPost, "/signout", user, p.signOutEverywhere},
 		{http.MethodGet, "/rooms", user, p.myRooms},
 
@@ -226,6 +232,10 @@ func (p *web) info(_ http.ResponseWriter, r *http.Request) (any, error) {
 		// Whether it still holds is another question.
 		"session": p.kit.Auth.Session().CurrentSessionID(r) != "",
 	}, nil
+}
+
+func (p *web) latestKod(_ http.ResponseWriter, r *http.Request) (any, error) {
+	return map[string]any{"release": p.kod.Get(r.Context())}, nil
 }
 
 func cookieOptions() cookie.Options {
@@ -578,6 +588,7 @@ func (p *web) disconnect(_ http.ResponseWriter, r *http.Request) (any, error) {
 // myRoom is a room of one's own, with what the relays say about it.
 type myRoom struct {
 	ID      string       `json:"id"`
+	Name    string       `json:"name"`
 	Access  rooms.Access `json:"access"`
 	Created int64        `json:"created"`
 	// Open is nil if it isn't.
@@ -601,7 +612,7 @@ func (p *web) myRooms(_ http.ResponseWriter, r *http.Request) (any, error) {
 
 	out := make([]myRoom, 0, len(mine))
 	for _, room := range mine {
-		one := myRoom{ID: room.ID, Access: room.Access, Created: room.Created}
+		one := myRoom{ID: room.ID, Name: room.Name, Access: room.Access, Created: room.Created}
 		if live := open[room.ID]; live != nil && live.Owner != nil && live.Owner.ID == room.OwnerID {
 			one.Open = live
 		}

@@ -28,6 +28,7 @@ import (
 	"github.com/rakunlabs/kod-cafe/internal/mail"
 	"github.com/rakunlabs/kod-cafe/internal/providers"
 	"github.com/rakunlabs/kod-cafe/internal/relays"
+	"github.com/rakunlabs/kod-cafe/internal/releases"
 	"github.com/rakunlabs/kod-cafe/internal/rooms"
 	"github.com/rakunlabs/kod-cafe/internal/seal"
 	"github.com/rakunlabs/kod-cafe/internal/second"
@@ -125,7 +126,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 	pages = &web{
 		kit: kit, box: box, relays: control, mail: mails, limit: limiter, users: st,
 		external: external, name: nameOf(external),
-		second: second.New(st, box, kit.Guard), passwordsForced: cfg.PasswordLogin,
+		kod: releases.New(), second: second.New(st, box, kit.Guard), passwordsForced: cfg.PasswordLogin,
 	}
 	pages.signup.Store(cfg.Signup)
 	if err := pages.loadPasswords(ctx); err != nil {

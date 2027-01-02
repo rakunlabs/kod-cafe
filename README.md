@@ -147,6 +147,10 @@ The server refuses changes after which no administrator could sign in. If that h
 
 The client secrets are encrypted in the database with a key made from `ticket_key`. With a new `ticket_key`, enter them again.
 
+## Leaving
+
+People download what the server knows about them, and delete their account, at `/account`. That closes their rooms, and everything that belongs to the account goes with it. Backups have it until they are deleted. `/privacy` says what is kept. If you run this for others, look whether it fits what you do, such as how long you keep logs.
+
 ## Attacks
 
 What stops somebody who guesses passwords:

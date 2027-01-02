@@ -52,6 +52,11 @@
       await web('PUT', `/rooms/${room.id}`, { access });
       room.access = access;
     }).finally(load);
+  const rename = (room: Room, name: string) =>
+    change(async () => {
+      await web('PUT', `/rooms/${room.id}/name`, { name });
+      await load();
+    });
   const list = (id: string, method: 'PUT' | 'DELETE', which: 'people' | 'blocked', who: string) =>
     change(async () => {
       await web(method, `/rooms/${id}/${which}/${encodeURIComponent(who)}`);
@@ -89,8 +94,8 @@
           <details class="group" ontoggle={(event) => event.currentTarget.open && !inside[room.id] && change(() => look(room.id))}>
             <summary class="flex flex-wrap items-center gap-x-4 gap-y-1 py-4">
               <span class="min-w-0 flex-1">
-                <span class="block font-medium">From {day(room.created)}</span>
-                <span class="block truncate font-mono text-[13px] text-muted">{room.id}</span>
+                <span class="block truncate font-medium">{room.name || `From ${day(room.created)}`}</span>
+                {#if room.name}<span class="block text-[13px] text-muted">From {day(room.created)}</span>{:else}<span class="block truncate font-mono text-[13px] text-muted">{room.id}</span>{/if}
               </span>
               <span class="text-sm text-muted">{words[room.access]}</span>
               {#if room.open}
@@ -106,6 +111,13 @@
                   {#if room.open.guests.length}<p class="mt-1 text-sm">In it now: {room.open.guests.map((guest) => guest.account?.name ?? 'somebody without an account').join(', ')}</p>{/if}
                 </div>
               {/if}
+              <form class="max-w-md" onsubmit={(event) => { event.preventDefault(); rename(room, new FormData(event.currentTarget).get('name') as string); }}>
+                <label class="mb-1 block text-sm font-medium" for="name-{room.id}">Name</label>
+                <div class="flex gap-2">
+                  <input id="name-{room.id}" name="name" class="input" value={room.name} maxlength={60} autocomplete="off" placeholder="Only you see it" />
+                  <button class="btn" disabled={busy}>Save</button>
+                </div>
+              </form>
               <div>
                 <label class="mb-1 block text-sm font-medium" for="access-{room.id}">Who may enter</label>
                 <select id="access-{room.id}" class="input max-w-xs" value={room.access} disabled={busy} onchange={(event) => setAccess(room, event.currentTarget.value as Access)}>
@@ -146,6 +158,6 @@
         </li>
       {/each}
     </ul>
-    <p class="mt-4 max-w-[65ch] text-sm text-muted">A room has no name here, because kod doesn't tell this server what your project is called.</p>
+    <p class="mt-4 max-w-[65ch] text-sm text-muted">kod doesn't tell this server what your project is called. A name that you enter here is only for you, and this server can read it.</p>
   {/if}
 </Page>
