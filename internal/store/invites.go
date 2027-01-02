@@ -80,21 +80,34 @@ func (s *Store) DeleteDevice(ctx context.Context, user, key string) (bool, error
 	return s.used(ctx, `DELETE FROM devices WHERE user_id = $1 AND public_key = $2`, user, key)
 }
 
-// Invite adds or replaces an invitation.
-func (s *Store) Invite(ctx context.Context, room, to string, boxes map[string]string, now int64) error {
+// Invite adds or replaces an invitation. True if there was none since then.
+func (s *Store) Invite(
+	ctx context.Context, room, to string, boxes map[string]string, now, since int64,
+) (bool, error) {
 	text, err := json.Marshal(boxes)
 	if err != nil {
-		return fmt.Errorf("encode invitation; %w", err)
+		return false, fmt.Errorf("encode invitation; %w", err)
 	}
 
-	_, err = s.db.ExecContext(ctx, `INSERT INTO invitations (room_id, to_id, boxes, created_at) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (room_id, to_id) DO UPDATE SET boxes = excluded.boxes, created_at = excluded.created_at`,
-		room, to, string(text), now)
-	if err != nil {
-		return fmt.Errorf("add invitation; %w", err)
-	}
+	known := 0
+	err = s.change(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM invitations
+			WHERE room_id = $1 AND to_id = $2 AND created_at >= $3`, room, to, since).Scan(&known)
+		if err != nil {
+			return fmt.Errorf("find invitation; %w", err)
+		}
 
-	return nil
+		_, err = tx.ExecContext(ctx, `INSERT INTO invitations (room_id, to_id, boxes, created_at) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (room_id, to_id) DO UPDATE SET boxes = excluded.boxes, created_at = excluded.created_at`,
+			room, to, string(text), now)
+		if err != nil {
+			return fmt.Errorf("add invitation; %w", err)
+		}
+
+		return nil
+	})
+
+	return known == 0, err
 }
 
 // InvitationsFor returns those that an account has got, the newest first.

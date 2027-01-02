@@ -112,6 +112,8 @@ The owner of a room invites friends in the panel of kod, and the invitation show
 
 But it also says which computers somebody has. A server that lies could add one of its own. So kod shows a code for each new computer and asks before it sends anything there. Who compares the codes, such as on the phone, doesn't have to believe the server. People see their computers and the codes at `/account`.
 
+With [mail](#mail), who is invited also gets a mail, at most one an hour from each friend. It says who invites, but not to what, as this server doesn't know. People turn it off at `/account`.
+
 An invitation lasts a week. It is gone once the friendship, the room or the access to it ends. Signing out everywhere forgets all computers.
 
 ## Open rooms

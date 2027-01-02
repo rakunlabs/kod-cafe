@@ -33,6 +33,22 @@
   let password = $state('');
   let emailPassword = $state('');
 
+  let invited = $state<boolean | null>(null);
+  onMount(() => void web<{ on: boolean }>('GET', '/invitation-mail').then((now) => (invited = now.on), () => {}));
+  function setInvited(event: Event) {
+    const box = event.currentTarget as HTMLInputElement;
+    const on = box.checked;
+    run('invited', async () => {
+      try {
+        await web('PUT', '/invitation-mail', { on });
+        invited = on;
+      } catch (e) {
+        box.checked = !on;
+        throw e;
+      }
+    });
+  }
+
   const list = async () => (connections = await web<Connection[]>('GET', '/connections'));
   onMount(() => run('connections', list));
 
@@ -103,6 +119,10 @@
           {@render said_('email')}
           <button class="btn" disabled={busy}>Send link</button>
         </form>
+        {#if me.email && invited !== null}
+          <label class="check mt-5"><input type="checkbox" checked={invited} disabled={busy} onchange={setInvited} /><span>Mail me when a friend invites me to a room</span></label>
+          <div class="mt-3">{@render said_('invited')}</div>
+        {/if}
       </section>
     {/if}
 

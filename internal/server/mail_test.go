@@ -168,6 +168,48 @@ func TestMail(t *testing.T) {
 		t.Fatalf("mail: %s", text)
 	}
 
+	// A friend invites carol, who gets one mail for that.
+	device := strings.Repeat("A", 43)
+	dora, doraID, carolID := a.browser(), "", a.id("carol")
+	if _, err := a.srv.kit.Users.Create(t.Context(), users.CreateRequest{Username: "dora", Password: "long enough"}); err != nil {
+		t.Fatal(err)
+	}
+	doraID = a.id("dora")
+	if status, out := a.in(dora, "dora"); status != http.StatusOK {
+		t.Fatalf("sign in: %d %v", status, out)
+	}
+	a.does(dora, post, "/friends", body{"username": "carol"}, http.StatusNoContent, "")
+	a.does(other, http.MethodPut, "/friends/"+doraID, nil, http.StatusNoContent, "")
+	a.does(other, get, "/invitations?key="+device, nil, http.StatusOK, "")
+	invite := func(room string) {
+		t.Helper()
+		if err := a.srv.pages.rooms.Put(t.Context(), doraID, room, "accounts"); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.srv.pages.invites.Invite(t.Context(), doraID, room, carolID, map[string]string{device: "box"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	invite(room)
+	if _, text := next("Carol@x.example"); !strings.HasPrefix(text, "dora invites you to a room") || strings.Contains(text, room) {
+		t.Fatalf("mail: %s", text)
+	}
+	invite(room)
+	invite("BBBBBBBBBBBBBBBBBBBBBA"[:21] + "A")
+	none()
+	a.does(other, http.MethodPut, "/invitation-mail", body{"on": false}, http.StatusNoContent, "")
+	a.does(other, get, "/invitation-mail", nil, http.StatusOK, `"on":false`)
+	a.does(dora, get, "/invitation-mail", nil, http.StatusOK, `"on":true`)
+	if err := a.srv.pages.mailInvited(t.Context(), a.id("bob"), carolID); err != nil {
+		t.Fatal(err)
+	}
+	none()
+	a.does(other, http.MethodPut, "/invitation-mail", body{"on": true}, http.StatusNoContent, "")
+	if err := a.srv.pages.mailInvited(t.Context(), a.id("bob"), carolID); err != nil {
+		t.Fatal(err)
+	}
+	next("Carol@x.example")
+
 	// Nobody can fill the mailbox of somebody else, or make accounts without
 	// an end.
 	for range maxToOne + 1 {

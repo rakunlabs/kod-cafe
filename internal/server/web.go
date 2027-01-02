@@ -157,6 +157,8 @@ func (p *web) mount(mux *ada.Server) {
 		{http.MethodPost, "/email", user, p.emailAsk},
 		{http.MethodPost, "/email/link", user, p.emailLink},
 		{http.MethodPost, "/email/confirm", user, p.emailDone},
+		{http.MethodGet, "/invitation-mail", user, p.invitedGet},
+		{http.MethodPut, "/invitation-mail", user, p.invitedSet},
 		{http.MethodPost, "/signout", user, p.signOutEverywhere},
 		{http.MethodGet, "/rooms", user, p.myRooms},
 

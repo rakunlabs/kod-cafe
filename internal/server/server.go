@@ -170,7 +170,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 	})
 	pages.invites = invites.New(st, func(me string) bool {
 		return limiter.Allow("invitations of "+me, maxInvites)
-	})
+	}, pages.invited)
 	pages.addresses = addresses
 	if err := pages.loadRelays(ctx); err != nil {
 		_ = kit.Close()

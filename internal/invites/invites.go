@@ -67,7 +67,8 @@ type Store interface {
 	SeeDevice(ctx context.Context, user, key string, now int64, most int) error
 	DeleteDevice(ctx context.Context, user, key string) (bool, error)
 
-	Invite(ctx context.Context, room, to string, boxes map[string]string, now int64) error
+	// Invite is true if there was none that still holds since then.
+	Invite(ctx context.Context, room, to string, boxes map[string]string, now, since int64) (bool, error)
 	InvitationsFor(ctx context.Context, user string, since int64) ([]Invitation, error)
 	DeleteInvitation(ctx context.Context, room, to string) (bool, error)
 	// DeleteInvitationsBetween deletes those of two in both directions.
@@ -84,12 +85,14 @@ type Service struct {
 	store Store
 	// allow says whether an account may invite once more.
 	allow func(me string) bool
-	now   func() time.Time
+	// invited is told about each new invitation.
+	invited func(ctx context.Context, from, to string)
+	now     func() time.Time
 }
 
 // New returns a Service.
-func New(store Store, allow func(me string) bool) *Service {
-	return &Service{store: store, allow: allow, now: time.Now}
+func New(store Store, allow func(me string) bool, invited func(ctx context.Context, from, to string)) *Service {
+	return &Service{store: store, allow: allow, invited: invited, now: time.Now}
 }
 
 func validKey(key string) bool {
@@ -201,7 +204,17 @@ func (s *Service) Invite(ctx context.Context, me, room, to string, boxes map[str
 		}
 	}
 
-	return s.store.Invite(ctx, room, to, boxes, s.now().UnixMilli())
+	now := s.now()
+	isNew, err := s.store.Invite(ctx, room, to, boxes, now.UnixMilli(), now.Add(-Lasts).UnixMilli())
+	if err != nil {
+		return err
+	}
+	// kod sends them again by itself when the link changes.
+	if isNew {
+		s.invited(ctx, me, to)
+	}
+
+	return nil
 }
 
 // For returns the invitations of an account. With a key, only those that this
