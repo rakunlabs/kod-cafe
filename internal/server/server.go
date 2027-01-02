@@ -82,8 +82,10 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 		LocalStep:   func(w http.ResponseWriter, r *http.Request, id *identity.Identity) bool { return pages.step(w, r, id) },
 		Login:       auth.Config{UI: auth.UIConfig{ExternalFolder: true}},
 		Users: users.Config{
-			Signup:          cfg.Signup,
-			SignupElsewhere: mails.Enabled,
+			// Whether it is on can change, see web.signup.
+			Signup:          true,
+			SignupElsewhere: func() bool { return !pages.signup.Load() || mails.Enabled() },
+			Hasher:          newCalm(),
 			PasswordChanged: func(w http.ResponseWriter, r *http.Request, id string) { pages.again(w, r, id) },
 			CanSignIn:       func(ctx context.Context, u *users.User) bool { return pages.canSignIn(ctx, u, "") },
 			Bootstrap:       cfg.Admin,
@@ -113,9 +115,10 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 
 	pages = &web{
 		kit: kit, box: box, relays: control, mail: mails, limit: limiter, users: st,
-		external: external, name: nameOf(external), signup: cfg.Signup,
+		external: external, name: nameOf(external),
 		second: second.New(st, box, kit.Guard), passwordsForced: cfg.PasswordLogin,
 	}
+	pages.signup.Store(cfg.Signup)
 	if err := pages.loadPasswords(ctx); err != nil {
 		_ = kit.Close()
 
@@ -134,7 +137,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 	}
 
 	mux := ada.New()
-	mux.Use(mrecover.Middleware(), mlog.Middleware(), mencoding.Middleware(), pages.limitSignup)
+	mux.Use(mrecover.Middleware(), mlog.Middleware(), mencoding.Middleware(), pages.limitSignup, pages.limitLogin)
 
 	mux.GET("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := st.Ping(r.Context()); err != nil {
@@ -148,6 +151,12 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, signer *ticke
 
 	kit.Mount(mux)
 	pages.rooms = rooms.New(st, finder{kit.Users}, signer, external, addresses, control.Shut)
+	pages.addresses = addresses
+	if err := pages.loadRelays(ctx); err != nil {
+		_ = kit.Close()
+
+		return nil, fmt.Errorf("relays; %w", err)
+	}
 	pages.mount(mux)
 
 	// Only tokens have the scope, so a web page can't use the session of a

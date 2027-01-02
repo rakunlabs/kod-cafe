@@ -5,6 +5,7 @@
   import { ago, many, size } from '@/lib/format';
   import Notice from '@/lib/Notice.svelte';
   import Page from '@/lib/Page.svelte';
+  import Relays from '@/lib/Relays.svelte';
 
   type Relay = { url: string; version: string; rooms: OpenRoom[]; error?: string };
   let relays = $state<Relay[] | null>(null);
@@ -80,7 +81,8 @@
         {/if}
       </section>
     {:else}
-      <p class="max-w-[60ch] text-muted">There is no relay in the settings. <code class="font-mono text-sm">relay_admin</code> needs the address of a <code class="font-mono text-sm">kod-server</code> and its admin key.</p>
+      <p class="max-w-[60ch] text-muted">Add a relay with its admin key below to see its rooms.</p>
     {/each}
   {/if}
+  <Relays onsaved={load} />
 </Page>

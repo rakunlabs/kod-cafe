@@ -70,19 +70,29 @@ func (m *MemoryStore) byNameLocked(username string) *User {
 	return nil
 }
 
-// ListUsers implements Store.
-func (m *MemoryStore) ListUsers(_ context.Context) ([]*User, error) {
+// FindUsers implements Store.
+func (m *MemoryStore) FindUsers(_ context.Context, f Filter) ([]*User, int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	out := make([]*User, 0, len(m.users))
+	text := strings.ToLower(f.Text)
+	out := []*User{}
 	for _, u := range m.users {
-		out = append(out, cloneUser(u))
+		fits := strings.Contains(strings.ToLower(u.Username+"\n"+u.Name+"\n"+u.Email), text)
+		if fits && (f.Role == "" || slices.Contains(u.Roles, f.Role)) {
+			out = append(out, cloneUser(u))
+		}
 	}
 
 	slices.SortFunc(out, func(a, b *User) int { return strings.Compare(strings.ToLower(a.Username), strings.ToLower(b.Username)) })
 
-	return out, nil
+	total := len(out)
+	out = out[min(f.Offset, total):]
+	if f.Limit > 0 {
+		out = out[:min(f.Limit, len(out))]
+	}
+
+	return out, total, nil
 }
 
 // UpdateUser implements Store.

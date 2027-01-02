@@ -138,6 +138,10 @@ func TestSecond(t *testing.T) {
 	path := "/admin/second/" + a.id("bob")
 	a.does(bob, http.MethodDelete, path, nil, http.StatusForbidden, "")
 	a.does(bob, get, "/admin/second", nil, http.StatusForbidden, "")
+	a.does(admin, get, "/admin/second?id="+a.id("bob")+"&id="+a.id("root"), nil, http.StatusOK, "")
+	if of, err := a.srv.pages.second.Of(t.Context(), []string{a.id("bob"), a.id("root")}); err != nil || len(of) != 1 || of[0] != a.id("bob") {
+		t.Fatalf("with a second step: %v %v", of, err)
+	}
 	a.does(admin, http.MethodDelete, path, nil, http.StatusNoContent, "")
 	a.does(admin, http.MethodDelete, path, nil, http.StatusConflict, "")
 	a.does(admin, http.MethodDelete, "/admin/second/"+a.id("root"), nil, http.StatusBadRequest, "")

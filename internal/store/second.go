@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rakunlabs/kod-cafe/internal/second"
@@ -29,9 +31,19 @@ func (s *Store) Second(ctx context.Context, user string) (*second.Factor, error)
 	return &found, nil
 }
 
-// SecondUsers returns the accounts that need a code.
-func (s *Store) SecondUsers(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT user_id FROM second_factors`)
+// SecondUsers returns those of the accounts that need a code.
+func (s *Store) SecondUsers(ctx context.Context, users []string) ([]string, error) {
+	if len(users) == 0 {
+		return []string{}, nil
+	}
+
+	places, args := make([]string, len(users)), make([]any, len(users))
+	for i, user := range users {
+		places[i], args[i] = "$"+strconv.Itoa(i+1), user
+	}
+
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT user_id FROM second_factors WHERE user_id IN (`+strings.Join(places, ", ")+`)`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list second factors; %w", err)
 	}

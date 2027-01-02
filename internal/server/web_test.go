@@ -107,3 +107,109 @@ func TestOwnPages(t *testing.T) {
 		}
 	}
 }
+
+func TestSettings(t *testing.T) {
+	relayed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer key" {
+			w.WriteHeader(http.StatusUnauthorized)
+
+			return
+		}
+		_, _ = io.WriteString(w, `{"version":"9.9","rooms":[]}`)
+	}))
+	t.Cleanup(relayed.Close)
+
+	a := start(t)
+	admin := a.admin()
+	token, _ := a.signIn("ada")
+	bob := a.browser()
+	a.signUp(bob, "bob")
+	again := func() {
+		t.Helper()
+		// As after a start.
+		a.srv.pages.signup.Store(true)
+		if err := a.srv.pages.relays.Set(nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.srv.pages.loadPasswords(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.srv.pages.loadRelays(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	a.does(admin, http.MethodPut, "/admin/passwords", body{"mode": "shown"}, http.StatusNoContent, "")
+	a.does(bob, get, "/info", nil, http.StatusOK, `"signup":"open"`)
+	a.does(admin, http.MethodPut, "/admin/passwords", body{"mode": "shown", "signup": false}, http.StatusNoContent, "")
+	again()
+	a.does(bob, get, "/info", nil, http.StatusOK, `"signup":""`)
+	if status := a.signUp(a.browser(), "eve"); status != http.StatusNotFound {
+		t.Fatalf("sign up: %d", status)
+	}
+	a.does(admin, http.MethodPut, "/admin/passwords", body{"mode": "shown", "signup": true}, http.StatusNoContent, "")
+	if status := a.signUp(a.browser(), "eve"); status != http.StatusOK {
+		t.Fatalf("sign up: %d", status)
+	}
+
+	// The relays, whose keys nobody sees.
+	set := func(url, key string, status int, part string) {
+		t.Helper()
+		a.does(admin, http.MethodPut, "/admin/relays", body{
+			"addresses": []string{"https://new.example/"}, "admin": []body{{"url": url, "key": key}},
+		}, status, part)
+	}
+	ask := func(status int, relay string) {
+		t.Helper()
+		a.want(status, token, http.MethodPost, "/tickets", body{"room": room, "role": "host", "relay": relay})
+	}
+	a.want(http.StatusNoContent, token, http.MethodPut, "/rooms/"+room, body{"access": "anyone"})
+	ask(http.StatusOK, relay)
+	a.does(bob, get, "/admin/relays", nil, http.StatusForbidden, "")
+	a.does(bob, http.MethodPut, "/admin/relays", body{}, http.StatusForbidden, "")
+	set("x", "key", http.StatusBadRequest, "no address")
+	set(relayed.URL, "", http.StatusBadRequest, "admin key")
+	set(relayed.URL+"/", "key", http.StatusNoContent, "")
+	set(relayed.URL, "", http.StatusNoContent, "")
+	set("http://other.example", "", http.StatusBadRequest, "admin key")
+	again()
+	ask(http.StatusBadRequest, relay)
+	ask(http.StatusOK, "https://new.example")
+	a.does(admin, get, "/admin/rooms", nil, http.StatusOK, `"version":"9.9"`)
+	if out := a.does(admin, get, "/admin/relays", nil, http.StatusOK, relayed.URL); strings.Contains(fmt.Sprint(out), "key:") {
+		t.Fatalf("the key is in %v", out)
+	}
+	if kept, err := a.srv.pages.users.Setting(t.Context(), relaysSetting); err != nil || strings.Contains(kept, "http") {
+		t.Fatalf("not sealed: %s %v", kept, err)
+	}
+
+	// Users come in parts.
+	_, out := a.web(admin, get, "/api/admin/users?limit=2&offset=1", nil)
+	if list := out["users"].([]any); len(list) != 2 || out["total"] != 4.0 || list[0].(map[string]any)["username"] != "bob" {
+		t.Fatalf("users: %v", out)
+	}
+}
+
+func TestFlood(t *testing.T) {
+	a := start(t)
+
+	// Too many at once wait for nobody, and the rest goes on.
+	a.srv.pages.entering.Store(maxEntering)
+	if status, out := a.in(a.browser(), "root"); status != http.StatusServiceUnavailable || out["error"] != "busy" {
+		t.Fatalf("busy: %d %v", status, out)
+	}
+	a.does(a.browser(), get, "/info", nil, http.StatusOK, "")
+	a.srv.pages.entering.Store(0)
+	if status, _ := a.in(a.browser(), "root"); status != http.StatusOK || a.srv.pages.entering.Load() != 0 {
+		t.Fatalf("sign in: %d", status)
+	}
+
+	// One address can't try the accounts of everybody.
+	a.srv.pages.limit.Allow("login 127.0.0.1", 1)
+	for range maxLogins {
+		a.srv.pages.limit.Allow("login 127.0.0.1", 1)
+	}
+	if status, _ := a.in(a.browser(), "root"); status != http.StatusTooManyRequests {
+		t.Fatalf("too many: %d", status)
+	}
+}

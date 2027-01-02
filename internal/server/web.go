@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -62,7 +63,13 @@ type web struct {
 	users     *store.Store
 	// external is the address of this server, and name what mails call it.
 	external, name string
-	signup         bool
+	// signup lets everybody make an account with a password.
+	signup atomic.Bool
+	// addresses are the relays from the file, and entering counts the
+	// sign-ins that wait.
+	addresses []string
+	relaysMu  sync.Mutex
+	entering  atomic.Int32
 
 	second          *second.Service
 	passwords       atomic.Value
@@ -158,6 +165,8 @@ func (p *web) mount(mux *ada.Server) {
 		{http.MethodGet, "/admin/second", p.admin(user, users.PermUsersRead), p.secondUsers},
 		{http.MethodDelete, "/admin/second/{id}", p.admin(user, users.PermUsersWrite), p.secondReset},
 		{http.MethodGet, "/admin/rooms", p.admin(user, permRooms), p.openRooms},
+		{http.MethodGet, "/admin/relays", p.admin(user, permRooms), p.relaysGet},
+		{http.MethodPut, "/admin/relays", p.admin(user, permRooms), p.relaysSet},
 		{http.MethodPost, "/admin/rooms/close", p.admin(user, permRooms), p.closeRoom},
 		{http.MethodPost, "/admin/rooms/remove", p.admin(user, permRooms), p.removeGuest},
 		{http.MethodGet, "/admin/mail", p.admin(user, permMail), p.mailGet},

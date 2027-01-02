@@ -24,8 +24,7 @@ external_url: https://$1
 # Signs tickets and encrypts the secrets in the database. Without it, nobody can read those.
 ticket_key: $(echo "$keys" | sed -n 2p)
 
-# Lets everybody make an account. Set up mail at /admin/mail first.
-signup: false
+# Everything that is not here is set on the pages for administrators.
 
 # The first administrator. Only counts while there are no users.
 admin:
@@ -35,6 +34,7 @@ admin:
 store:
   postgres: postgres://postgres:$database@database/postgres?sslmode=disable
 
+# Only counts until the relays are changed at /admin/rooms.
 relay_admin:
   - url: http://relay:4455
     key: $relay
@@ -72,6 +72,11 @@ server:
             X-Forwarded-Proto: ""
             X-Real-IP: ""
             True-Client-IP: ""
+      # A single address can't keep the server busy. A school can have one for everybody.
+      cafe_limit:
+        rate_limit: { limit_type: ip, requests: 1200, duration: 1m }
+      relay_limit:
+        rate_limit: { limit_type: ip, requests: 300, duration: 1m }
       relay:
         service:
           loadbalancer:
@@ -88,13 +93,13 @@ server:
         host: $1
         path: ["/r/*", "/.well-known/kod.json"]
         tls: {}
-        middlewares: [security, origin, relay]
+        middlewares: [security, relay_limit, origin, relay]
       cafe:
         entrypoints: [websecure]
         host: $1
         path: /*
         tls: {}
-        middlewares: [security, origin, cafe]
+        middlewares: [security, cafe_limit, origin, cafe]
 EOF
 
 cat > compose.override.yaml <<EOF

@@ -41,7 +41,7 @@ const (
 	maxTries    = 10
 )
 
-func (p *web) canSignUp() bool { return p.signup && p.passwordsOn() && p.mail.Enabled() }
+func (p *web) canSignUp() bool { return p.signup.Load() && p.passwordsOn() && p.mail.Enabled() }
 
 // limitSignup is for the sign-up of the login page, which is there without
 // mails.
@@ -212,7 +212,7 @@ func (p *web) signupDone(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !p.signup || !p.passwordsOn() {
+	if !p.signup.Load() || !p.passwordsOn() {
 		return nil, errClosed
 	}
 	if !p.mayMakeAccount(r) {

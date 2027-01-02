@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rakunlabs/kod-cafe/internal/ticket"
@@ -101,7 +102,7 @@ type Service struct {
 	users  Finder
 	signer *ticket.Signer
 	issuer string
-	relays []string
+	relays atomic.Pointer[[]string]
 	shut   Shut
 	now    func() time.Time
 }
@@ -111,20 +112,26 @@ type Service struct {
 func New(
 	store Store, users Finder, signer *ticket.Signer, issuer string, relays []string, shut Shut,
 ) *Service {
-	clean := make([]string, 0, len(relays))
-	for _, relay := range relays {
-		clean = append(clean, strings.TrimRight(relay, "/"))
-	}
-
-	return &Service{
+	s := &Service{
 		store:  store,
 		users:  users,
 		signer: signer,
 		issuer: strings.TrimRight(issuer, "/"),
-		relays: clean,
 		shut:   shut,
 		now:    time.Now,
 	}
+	s.SetRelays(relays)
+
+	return s
+}
+
+// SetRelays changes which relays tickets may be for.
+func (s *Service) SetRelays(relays []string) {
+	clean := make([]string, 0, len(relays))
+	for _, relay := range relays {
+		clean = append(clean, strings.TrimRight(relay, "/"))
+	}
+	s.relays.Store(&clean)
 }
 
 // User returns an account.
@@ -263,7 +270,7 @@ func (s *Service) Ticket(ctx context.Context, me, id, role, relay string) (strin
 	if !ValidID(id) || (role != RoleHost && role != RoleGuest) {
 		return "", ErrInvalid
 	}
-	if !slices.Contains(s.relays, relay) {
+	if !slices.Contains(*s.relays.Load(), relay) {
 		return "", fmt.Errorf("%w: this server does not belong to %s", ErrInvalid, s.issuer)
 	}
 

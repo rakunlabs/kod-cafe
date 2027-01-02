@@ -16,9 +16,9 @@ git clone https://github.com/rakunlabs/kod-cafe && cd kod-cafe/deploy
 docker compose up -d
 ```
 
-`setup` writes new keys and passwords into the folder `config` and `compose.override.yaml`, and prints the password of `admin`. Keep a copy of both: without `ticket_key`, nobody can read the secrets in the database. All settings of this program are in `config/kod-cafe.yaml`.
+`setup` writes new keys and passwords into the folder `config` and `compose.override.yaml`, and prints the password of `admin`. Keep a copy of both: without `ticket_key`, nobody can read the secrets in the database. `config/kod-cafe.yaml` only has the address, the keys and the database. Everything else is set on the pages for administrators.
 
-Then set up mail at `/admin/mail`, change `signup` to `true` in `config/kod-cafe.yaml`, and run `docker compose restart cafe`.
+Then set up mail at `/admin/mail`, and let everybody create an account at `/admin/providers`.
 
 ```sh
 docker compose pull && docker compose up -d    # Update
@@ -53,7 +53,6 @@ Put the private one into `kod-cafe.yaml`:
 ```yaml
 external_url: https://kod.cafe
 ticket_key: ...          # from `kod-cafe key`
-signup: true             # everybody can make an account
 admin:                   # is created when there are no users yet
   username: admin
   password: ...
@@ -75,7 +74,7 @@ kod-server --listen 127.0.0.1:4455 --accounts https://kod.cafe --key PUBLIC_KEY
 
 A web server with a certificate goes in front of them. `/r/*` and `/.well-known/kod.json` go to `kod-server`, and everything else to this program. [`deploy/setup`](deploy/setup) has the configuration of [Turna](https://github.com/rakunlabs/turna) for that.
 
-If `kod-server` has another address than `external_url`, put that into `relays`, and give it to `kod-server` with `--address`.
+If `kod-server` has another address than `external_url`, enter that at `/admin/rooms`, and give it to `kod-server` with `--address`.
 
 Administrators manage users at `/admin/users`.
 
@@ -87,7 +86,7 @@ The keys for the apps are encrypted with a key made from `ticket_key`. With a ne
 
 ## Mail
 
-Administrators set up mail at `/admin/mail`, with an SMTP server or [Nightmail](https://nightmail.dev), also your own installation of it. The page can send a test. Set this up before you let everybody sign up with `signup: true`.
+Administrators set up mail at `/admin/mail`, with an SMTP server or [Nightmail](https://nightmail.dev), also your own installation of it. The page can send a test. Set this up before you let everybody create an account at `/admin/providers`.
 
 With mail turned on:
 
@@ -110,13 +109,9 @@ openssl rand -base64 32 > admin.key
 kod-server --admin-key-file admin.key ...
 ```
 
-and tell this server about it, in `kod-cafe.yaml`:
+and add it on that page, with the address at which this server reaches it, such as `http://127.0.0.1:4455`, and what is in `admin.key`. The addresses that kod uses are there too.
 
-```yaml
-relay_admin:
-  - url: http://127.0.0.1:4455   # from here, not from outside
-    key: ...                     # what is in admin.key
-```
+`relays`, `relay_admin` and `signup` can also be in `kod-cafe.yaml`, for the first start. They don't count any more once somebody has saved them on the page.
 
 Then blocking somebody in a room, and disabling or deleting an account, also ends the connections at once. Without it, those last until they break.
 
@@ -124,9 +119,9 @@ Then blocking somebody in a room, and disabling or deleting an account, also end
 
 Administrators add providers at `/admin/providers`: Google, GitHub, or any other one with OpenID Connect, such as Keycloak. Make an OAuth client there first, with the callback address `https://kod.cafe/login/callback/NAME`, where `NAME` is the name that you give the provider here.
 
-For each provider you choose whether people without an account can make one, which is separate from `signup`, and which email domains may sign in. Newcomers choose a username. Who has an account already signs in to it and connects the provider at `/account`. Accounts are never connected by themselves because the email address is the same.
+For each provider you choose whether people without an account can make one, which is separate from accounts with a password, and which email domains may sign in. Newcomers choose a username. Who has an account already signs in to it and connects the provider at `/account`. Accounts are never connected by themselves because the email address is the same.
 
-On the same page, administrators choose where people can sign in with a username and a password:
+On the same page, administrators choose whether everybody can create an account with a password, and where people can sign in with one:
 
 - On the sign-in page.
 - Only at `/login/password`, while the sign-in page shows the providers.
@@ -135,6 +130,27 @@ On the same page, administrators choose where people can sign in with a username
 The server refuses changes after which no administrator could sign in. If that happens anyway, because the provider is down for example, put `password_login: true` into `kod-cafe.yaml` and start the server again. It brings passwords back until you remove it.
 
 The client secrets are encrypted in the database with a key made from `ticket_key`. With a new `ticket_key`, enter them again.
+
+## Attacks
+
+What stops somebody who guesses passwords:
+
+- 5 wrong passwords lock the account for 15 minutes, and then for longer, up to an hour. The same goes for wrong codes of the two-step sign-in. Somebody can use this to keep others out on purpose. A provider still lets them in.
+- One internet address has 100 tries an hour, over all accounts.
+- Two-step sign-in and providers make a guessed password worthless. Administrators should have the first, or turn passwords off.
+
+What stops somebody who wants to keep the server busy:
+
+- Checking a password takes a tenth of a second on purpose. At most half of the processors do that, and at most 50 sign-ins wait. Others are asked to try again, and everything else goes on: kod, rooms, and who is signed in already.
+- Turna takes at most 1200 requests a minute from one internet address, and 300 for rooms. `deploy/setup` writes that.
+- New accounts and mails have limits, see above.
+
+This doesn't help against many thousands of computers, or against more traffic than the line can take. No program on the server can do that, as the traffic has arrived by then. It has to stop before:
+
+1. The company that runs the server often filters floods of packets by itself. Look there first when nothing answers.
+2. A service such as Cloudflare in front hides the address of the server and filters requests. Then the firewall has to let only that service in, the certificate needs DNS or comes from there, and both Turna and its limits have to know which addresses may send `X-Forwarded-For`, or everybody counts as one. It can read what goes through, such as passwords, but not what is in a room.
+
+Signs of an attack are status 429 and 503 in the log, and many lines for `/login/pass/local`. Turning passwords off at `/admin/providers` ends an attack on them at once, as long as your own account has a provider.
 
 ## Develop
 

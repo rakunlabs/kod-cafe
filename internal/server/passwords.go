@@ -5,7 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"slices"
+	"strconv"
 
 	"github.com/rakunlabs/kod-cafe/internal/auth/users"
 	"github.com/rakunlabs/kod-cafe/internal/mail"
@@ -13,6 +13,7 @@ import (
 
 const (
 	passwordsSetting = "passwords"
+	signupSetting    = "signup"
 
 	// passwordPage has the form also while the sign-in page doesn't.
 	passwordPage = "/login/password"
@@ -35,6 +36,14 @@ func (p *web) loadPasswords(ctx context.Context) error {
 		return err
 	}
 	p.passwords.Store(mode)
+
+	// What is in the file only counts until somebody chooses on the page.
+	signup, err := p.users.Setting(ctx, signupSetting)
+	if err == nil {
+		p.signup.Store(signup == "true")
+	} else if !errors.Is(err, mail.ErrNotFound) {
+		return err
+	}
 
 	return p.kit.AllowLocal(p.passwordsOn())
 }
@@ -66,13 +75,13 @@ func (p *web) canSignIn(ctx context.Context, user *users.User, without string) b
 // keepsAdmin refuses to go on if no administrator could sign in without this
 // provider.
 func (p *web) keepsAdmin(ctx context.Context, without string) error {
-	all, err := p.users.ListUsers(ctx)
+	all, _, err := p.users.FindUsers(ctx, users.Filter{Role: users.RoleAdmin})
 	if err != nil {
 		return err
 	}
 
 	for _, user := range all {
-		if !user.Disabled && slices.Contains(user.Roles, users.RoleAdmin) && p.canSignIn(ctx, user, without) {
+		if !user.Disabled && p.canSignIn(ctx, user, without) {
 			return nil
 		}
 	}
@@ -85,12 +94,15 @@ func (p *web) keepsAdmin(ctx context.Context, without string) error {
 func (p *web) passwordsGet(http.ResponseWriter, *http.Request) (any, error) {
 	return map[string]any{
 		"mode": p.passwords.Load(), "forced": p.passwordsForced, "address": p.external + passwordPage,
+		"signup": p.signup.Load(), "mail": p.mail.Enabled(),
 	}, nil
 }
 
 func (p *web) passwordsSet(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
 		Mode string `json:"mode"`
+		// Signup stays as it is without this.
+		Signup *bool `json:"signup"`
 	}
 	if err := input(r, &in); err != nil {
 		return nil, err
@@ -126,7 +138,15 @@ func (p *web) passwordsSet(_ http.ResponseWriter, r *http.Request) (any, error) 
 		return nil, err
 	}
 	p.passwords.Store(in.Mode)
-	slog.InfoContext(r.Context(), "changed sign-in with passwords", "mode", in.Mode, "by", me(r))
+
+	if in.Signup != nil {
+		if err := p.users.SetSetting(r.Context(), signupSetting, strconv.FormatBool(*in.Signup)); err != nil {
+			return nil, err
+		}
+		p.signup.Store(*in.Signup)
+	}
+	slog.InfoContext(r.Context(), "changed sign-in with passwords",
+		"mode", in.Mode, "signup", p.signup.Load(), "by", me(r))
 
 	return nil, p.kit.AllowLocal(p.passwordsOn())
 }

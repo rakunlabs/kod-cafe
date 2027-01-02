@@ -49,7 +49,8 @@ type Factor struct {
 type Store interface {
 	// Second returns ErrNone if there is none.
 	Second(ctx context.Context, user string) (*Factor, error)
-	SecondUsers(ctx context.Context) ([]string, error)
+	// SecondUsers returns those of the users that have one.
+	SecondUsers(ctx context.Context, users []string) ([]string, error)
 	// AddSecond returns ErrTaken if there is one.
 	AddSecond(ctx context.Context, user string, factor Factor, codes []string) error
 	DeleteSecond(ctx context.Context, user string) error
@@ -92,8 +93,10 @@ func (s *Service) Needed(ctx context.Context, user string) (bool, error) {
 	return err == nil, err
 }
 
-// Users returns the accounts that need one.
-func (s *Service) Users(ctx context.Context) ([]string, error) { return s.store.SecondUsers(ctx) }
+// Of returns those of the accounts that need one.
+func (s *Service) Of(ctx context.Context, users []string) ([]string, error) {
+	return s.store.SecondUsers(ctx, users)
+}
 
 // Setup is for the app.
 type Setup struct {

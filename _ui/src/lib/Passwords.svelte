@@ -5,8 +5,9 @@
   import { load } from '@/lib/state.svelte';
 
   type Mode = 'shown' | 'hidden' | 'off';
-  let now = $state<{ mode: Mode; forced: boolean; address: string } | null>(null);
+  let now = $state<{ mode: Mode; forced: boolean; address: string; signup: boolean; mail: boolean } | null>(null);
   let mode = $state<Mode>('shown');
+  let signup = $state(false);
   let error = $state('');
   let notice = $state('');
   let busy = $state(false);
@@ -20,6 +21,7 @@
   async function read() {
     now = await web('GET', '/admin/passwords');
     mode = now!.mode;
+    signup = now!.signup;
   }
   onMount(() => read().catch((e) => (error = said(e))));
 
@@ -28,7 +30,7 @@
     busy = true;
     error = notice = '';
     try {
-      await web('PUT', '/admin/passwords', { mode });
+      await web('PUT', '/admin/passwords', { mode, signup });
       await Promise.all([read(), load()]);
       notice = 'Saved.';
     } catch (e) {
@@ -51,9 +53,10 @@
         {/each}
       </fieldset>
       {#if mode === 'hidden'}<code class="block rounded-md bg-layer px-3 py-2 font-mono text-[13px] break-all select-all">{now.address}</code>{/if}
+      <label class="check border-t border-line pt-4"><input type="checkbox" bind:checked={signup} disabled={mode === 'off'} /><span>Everybody can create an account <span class="block text-[13px] text-muted">{now.mail ? 'They get a mail with a link first, so the address works.' : 'Mail is off, so nobody checks who they are. Set it up first.'} For a provider, choose it there.</span></span></label>
       {#if error}<Notice>{error}</Notice>{/if}
       {#if notice}<Notice kind="ok">{notice}</Notice>{/if}
-      <button class="btn" disabled={busy || mode === now.mode}>Save</button>
+      <button class="btn" disabled={busy || (mode === now.mode && signup === now.signup)}>Save</button>
     </form>
   {:else if error}<div class="mt-4"><Notice>{error}</Notice></div>{/if}
 </section>

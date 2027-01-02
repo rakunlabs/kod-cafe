@@ -31,7 +31,8 @@ type Config struct {
 	TicketKey string `cfg:"ticket_key" log:"-"`
 
 	// Relays are the addresses of the kod-servers that take the tickets.
-	// Without any, it is the one at ExternalURL.
+	// Without any, it is the one at ExternalURL. This, RelayAdmin and Signup
+	// only count until an administrator changes them on the page.
 	Relays []string `cfg:"relays"`
 
 	// RelayAdmin are the kod-servers whose rooms administrators can see and

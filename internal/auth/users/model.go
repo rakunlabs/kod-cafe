@@ -108,6 +108,15 @@ func Grants(pattern, perm string) bool {
 	return ok && strings.HasPrefix(perm, prefix)
 }
 
+// Filter says which users to find. Empty fields fit everybody.
+type Filter struct {
+	// Text is a part of the username, name or email, in any case.
+	Text string
+	Role string
+	// Limit 0 is all of them.
+	Offset, Limit int
+}
+
 // Store persists users. Lookups of unknown users return ErrNotFound;
 // CreateUser and UpdateUser return ErrExists for a taken username, and
 // ErrEmailTaken for a taken email.
@@ -116,7 +125,9 @@ type Store interface {
 	GetUser(ctx context.Context, id string) (*User, error)
 	// GetUserByUsername must match case-insensitively.
 	GetUserByUsername(ctx context.Context, username string) (*User, error)
-	ListUsers(ctx context.Context) ([]*User, error)
+	// FindUsers returns those that fit, by name, and how many there are
+	// without Offset and Limit.
+	FindUsers(ctx context.Context, f Filter) ([]*User, int, error)
 	// UpdateUser replaces every field of the user with ID u.ID.
 	UpdateUser(ctx context.Context, u *User) error
 	DeleteUser(ctx context.Context, id string) error

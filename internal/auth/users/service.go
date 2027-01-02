@@ -720,7 +720,7 @@ func (s *Service) activeAdmin(ctx context.Context, u *User) bool {
 
 // keepAnAdmin refuses when no other enabled administrator exists.
 func (s *Service) keepAnAdmin(ctx context.Context, exceptID string) error {
-	all, err := s.store.ListUsers(ctx)
+	all, _, err := s.store.FindUsers(ctx, Filter{Role: s.cfg.AdminRole})
 	if err != nil {
 		return err
 	}

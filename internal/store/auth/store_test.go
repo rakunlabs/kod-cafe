@@ -245,8 +245,29 @@ func testUsers(t *testing.T, st *store.Store) {
 		t.Fatal("disabled not stored")
 	}
 
-	if list, _ := st.ListUsers(ctx); len(list) != 2 || list[0].Username != "Ann" {
-		t.Fatalf("list: %v", list)
+	for _, c := range []struct {
+		filter users.Filter
+		names  string
+		total  int
+	}{
+		{users.Filter{}, "Ann bob", 2},
+		{users.Filter{Limit: 1}, "Ann", 2},
+		{users.Filter{Limit: 1, Offset: 1}, "bob", 2},
+		{users.Filter{Limit: 1, Offset: 5}, "", 2},
+		{users.Filter{Text: "AN"}, "Ann", 1},
+		{users.Filter{Text: "%"}, "", 0},
+		{users.Filter{Text: "b_b"}, "", 0},
+		{users.Filter{Text: `\`}, "", 0},
+		{users.Filter{Role: "use"}, "", 0},
+	} {
+		list, total, err := st.FindUsers(ctx, c.filter)
+		names := []string{}
+		for _, u := range list {
+			names = append(names, u.Username)
+		}
+		if err != nil || total != c.total || strings.Join(names, " ") != c.names {
+			t.Fatalf("%+v: %v of %d, %v", c.filter, names, total, err)
+		}
 	}
 
 	if err := svc.Delete(ctx, bob.ID); err != nil {

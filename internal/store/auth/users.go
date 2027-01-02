@@ -82,27 +82,52 @@ func (s *Store) emailTaken(ctx context.Context, email, exceptID string) bool {
 	return err == nil && id != exceptID
 }
 
-// ListUsers implements users.Store.
-func (s *Store) ListUsers(ctx context.Context) ([]*users.User, error) {
+// likeText makes the signs of LIKE mean themselves.
+var likeText = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// FindUsers implements users.Store.
+func (s *Store) FindUsers(ctx context.Context, f users.Filter) ([]*users.User, int, error) {
 	defer s.lock()()
 
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+userCols+` FROM {p}users ORDER BY username_key`))
+	where, args := ` WHERE 1 = 1`, []any{}
+	if f.Text != "" {
+		part := "%" + likeText.Replace(strings.ToLower(f.Text)) + "%"
+		where += ` AND (username_key LIKE ? ESCAPE '\' OR LOWER(name) LIKE ? ESCAPE '\' OR LOWER(email) LIKE ? ESCAPE '\')`
+		args = append(args, part, part, part)
+	}
+	if f.Role != "" {
+		// They are a JSON list, in which each name has quotes around it.
+		where += ` AND roles LIKE ? ESCAPE '\'`
+		args = append(args, "%"+likeText.Replace(mustJSON(f.Role))+"%")
+	}
+
+	var total int
+	if err := s.db.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM {p}users`+where), args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("store: count users: %w", err)
+	}
+
+	query := `SELECT ` + userCols + ` FROM {p}users` + where + ` ORDER BY username_key`
+	if f.Limit > 0 {
+		query += ` LIMIT ? OFFSET ?`
+		args = append(args, f.Limit, f.Offset)
+	}
+	rows, err := s.db.QueryContext(ctx, s.q(query), args...)
 	if err != nil {
-		return nil, fmt.Errorf("store: list users: %w", err)
+		return nil, 0, fmt.Errorf("store: find users: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	var out []*users.User
+	out := []*users.User{}
 	for rows.Next() {
 		u, err := scanUser(rows)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 
 		out = append(out, u)
 	}
 
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 // UpdateUser implements users.Store.

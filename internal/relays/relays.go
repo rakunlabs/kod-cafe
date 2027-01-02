@@ -11,9 +11,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rakunlabs/kod-cafe/internal/ticket"
@@ -35,9 +37,9 @@ var ErrUnknown = errors.New("there is no such relay")
 // Config is a kod-server that takes orders from here.
 type Config struct {
 	// URL is where this server reaches it, such as http://127.0.0.1:4455.
-	URL string `cfg:"url"`
+	URL string `cfg:"url" json:"url"`
 	// Key is what is in the file for `kod-server --admin-key-file`.
-	Key string `cfg:"key" log:"-"`
+	Key string `cfg:"key" log:"-" json:"key"`
 }
 
 // Account is somebody as the ticket has said.
@@ -69,10 +71,13 @@ type State struct {
 	Err     error  `json:"-"`
 }
 
+// ErrInvalid is around messages for the administrator.
+var ErrInvalid = errors.New("invalid")
+
 // Relays are all in the settings.
 type Relays struct {
-	list   []Config
 	client *http.Client
+	list   atomic.Pointer[[]Config]
 
 	mu    sync.Mutex
 	asked time.Time
@@ -87,31 +92,61 @@ func New(list []Config) (*Relays, error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 
-	for _, one := range list {
-		address, err := url.Parse(one.URL)
-		if err != nil || address.Host == "" || (address.Scheme != "http" && address.Scheme != "https") {
-			return nil, fmt.Errorf("relay_admin: %q is no address", one.URL)
-		}
-		if one.Key == "" {
-			return nil, fmt.Errorf("relay_admin: %s needs a key", one.URL)
-		}
-
-		one.URL = strings.TrimRight(one.URL, "/")
-		r.list = append(r.list, one)
-	}
-
-	return r, nil
+	return r, r.Set(list)
 }
 
+// Set replaces all of them.
+func (r *Relays) Set(list []Config) error {
+	clean := make([]Config, 0, len(list))
+	for _, one := range list {
+		address, err := Address(one.URL)
+		if err != nil {
+			return err
+		}
+		if one.Key == "" {
+			return fmt.Errorf("%w: %s needs its admin key", ErrInvalid, one.URL)
+		}
+		if slices.ContainsFunc(clean, func(other Config) bool { return other.URL == address }) {
+			return fmt.Errorf("%w: %s is there twice", ErrInvalid, one.URL)
+		}
+
+		clean = append(clean, Config{URL: address, Key: one.Key})
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.list.Store(&clean)
+	r.asked = time.Time{}
+
+	return nil
+}
+
+// Address cleans up the address of a relay.
+func Address(text string) (string, error) {
+	text = strings.TrimRight(strings.TrimSpace(text), "/")
+
+	address, err := url.Parse(text)
+	if err != nil || address.Host == "" || (address.Scheme != "http" && address.Scheme != "https") ||
+		address.User != nil || address.RawQuery != "" || address.Fragment != "" {
+		return "", fmt.Errorf("%w: %q is no address such as https://kod.example", ErrInvalid, text)
+	}
+
+	return text, nil
+}
+
+// All returns them with their keys.
+func (r *Relays) All() []Config { return *r.list.Load() }
+
 // Any says whether there are some.
-func (r *Relays) Any() bool { return len(r.list) > 0 }
+func (r *Relays) Any() bool { return len(r.All()) > 0 }
 
 // States asks all of them at once.
 func (r *Relays) States(ctx context.Context) []State {
-	out := make([]State, len(r.list))
+	list := r.All()
+	out := make([]State, len(list))
 
 	var wait sync.WaitGroup
-	for i, relay := range r.list {
+	for i, relay := range list {
 		wait.Go(func() {
 			var answer struct {
 				Version string `json:"version"`
@@ -151,7 +186,7 @@ func (r *Relays) Remove(ctx context.Context, relay, room, account string, during
 }
 
 func (r *Relays) end(ctx context.Context, at, path string, query url.Values, during time.Duration) error {
-	for _, relay := range r.list {
+	for _, relay := range r.All() {
 		if relay.URL == at {
 			return r.ask(ctx, relay, http.MethodDelete, path, lasting(query, during), nil)
 		}
@@ -179,7 +214,7 @@ func (r *Relays) Shut(ctx context.Context, account, room string) {
 	}
 
 	ctx = context.WithoutCancel(ctx)
-	for _, relay := range r.list {
+	for _, relay := range r.All() {
 		go func() {
 			err := r.ask(ctx, relay, http.MethodDelete, "people/"+url.PathEscape(account), lasting(query, keepOut), nil)
 			if err != nil {

@@ -18,6 +18,9 @@ const (
 	// cookieCode is there between the first step and the code.
 	cookieCode = "kod_code"
 
+	// maxSecond is how many accounts one question can be about.
+	maxSecond = 100
+
 	// sealSetup is for a secret that is not in use yet.
 	sealSetup = "second setup"
 )
@@ -234,7 +237,12 @@ func (p *web) secondOff(_ http.ResponseWriter, r *http.Request) (any, error) {
 }
 
 func (p *web) secondUsers(_ http.ResponseWriter, r *http.Request) (any, error) {
-	return p.second.Users(r.Context())
+	ids := r.URL.Query()["id"]
+	if len(ids) > maxSecond {
+		return nil, bad("invalid", "These are too many.")
+	}
+
+	return p.second.Of(r.Context(), ids)
 }
 
 // secondReset is for somebody who has lost the app and the recovery codes.

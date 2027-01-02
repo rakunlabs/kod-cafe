@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/rakunlabs/ada/middleware/auth/authz"
@@ -229,7 +230,7 @@ func (s *Service) MountSelf(mux Mux, prefix string, mw ...func(http.Handler) htt
 // "/api/v1/admin/users". mw must authenticate; reads need users:read and
 // writes users:write on top of it.
 //
-//	GET    {prefix}         list users
+//	GET    {prefix}         find users ?text=&role=&offset=&limit=
 //	POST   {prefix}         create {username, password, name, email, roles}
 //	GET    {prefix}/roles   available roles with permissions
 //	GET    {prefix}/{id}    one user
@@ -346,15 +347,34 @@ func (s *Service) handleSelfPassword(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// maxListed is how many users one answer has.
+const maxListed = 100
+
 func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
-	list, err := s.store.ListUsers(r.Context())
+	query := r.URL.Query()
+	number := func(name string, otherwise int) int {
+		if n, err := strconv.Atoi(query.Get(name)); err == nil && n >= 0 {
+			return n
+		}
+
+		return otherwise
+	}
+
+	limit := number("limit", maxListed)
+	if limit == 0 || limit > maxListed {
+		limit = maxListed
+	}
+
+	found, total, err := s.store.FindUsers(r.Context(), Filter{
+		Text: strings.TrimSpace(query.Get("text")), Role: query.Get("role"), Offset: number("offset", 0), Limit: limit,
+	})
 	if err != nil {
 		writeStoreError(w, err)
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, list)
+	writeJSON(w, http.StatusOK, map[string]any{"users": found, "total": total})
 }
 
 func (s *Service) handleRoles(w http.ResponseWriter, _ *http.Request) {

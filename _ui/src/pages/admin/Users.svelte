@@ -3,7 +3,7 @@
   import { call, said, web } from '@/lib/api';
   import Confirm from '@/lib/Confirm.svelte';
   import Field from '@/lib/Field.svelte';
-  import { day } from '@/lib/format';
+  import { day, many } from '@/lib/format';
   import Notice from '@/lib/Notice.svelte';
   import Page from '@/lib/Page.svelte';
   import { can, session } from '@/lib/state.svelte';
@@ -11,12 +11,15 @@
   type User = { id: string; username: string; name?: string; email?: string; roles: string[]; disabled?: boolean; created_at: string };
   type Role = { name: string; description?: string };
   const api = '/api/admin/users';
-  const most = 100;
+  const most = 50;
 
   let users = $state<User[] | null>(null);
   let roles = $state<Role[]>([]);
   let second = $state<string[]>([]);
   let query = $state('');
+  let role = $state('');
+  let page = $state(0);
+  let total = $state(0);
   let error = $state('');
   let busy = $state(false);
   let dialog: HTMLDialogElement;
@@ -24,19 +27,46 @@
   let form = $state({ username: '', email: '', password: '', roles: [] as string[], disabled: false });
   let formError = $state('');
 
-  const found = $derived((users ?? []).filter((user) => [user.username, user.name, user.email, ...user.roles].some((text) => text?.toLowerCase().includes(query.trim().toLowerCase()))));
-
+  // Answers can come in another order than the questions.
+  let asked = 0;
   async function load() {
+    const mine = ++asked;
     try {
-      const answer = await Promise.all([call<User[] | null>('GET', api), call<Role[]>('GET', api + '/roles'), web<string[]>('GET', '/admin/second')]);
-      users = answer[0] ?? [];
-      roles = answer[1];
-      second = answer[2];
+      const answer = await call<{ users: User[]; total: number }>('GET', `${api}?${new URLSearchParams({ text: query.trim(), role, offset: String(page * most), limit: String(most) })}`);
+      const ids = new URLSearchParams(answer.users.map((user) => ['id', user.id]));
+      const marked = answer.users.length ? await web<string[]>('GET', '/admin/second?' + ids) : [];
+      if (mine !== asked) return;
+      // The last one of the last page can be gone.
+      if (!answer.users.length && page > 0) {
+        page = Math.max(0, Math.ceil(answer.total / most) - 1);
+        return load();
+      }
+      users = answer.users;
+      total = answer.total;
+      second = marked;
+      error = '';
     } catch (e) {
-      error = said(e);
+      if (mine === asked) error = said(e);
     }
   }
-  onMount(load);
+  onMount(() => {
+    load();
+    call<Role[]>('GET', api + '/roles').then((all) => (roles = all), (e) => (error = said(e)));
+    return () => clearTimeout(timer);
+  });
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function search(after = 250) {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      page = 0;
+      load();
+    }, after);
+  }
+  function turn(by: number) {
+    page += by;
+    load().then(() => scrollTo(0, 0));
+  }
 
   function open(user: User | null) {
     editing = user;
@@ -73,9 +103,12 @@
   {/snippet}
   {#if error}<Notice>{error}</Notice>{/if}
   {#if users}
-    <input class="input mb-4" type="search" aria-label="Find users" placeholder="Find by name, address or role" bind:value={query} />
+    <div class="mb-4 flex gap-3">
+      <input class="input min-w-0 flex-1" type="search" aria-label="Find users" placeholder="Find by name or address" bind:value={query} oninput={() => search()} />
+      <select class="input w-auto" aria-label="Role" bind:value={role} onchange={() => search(0)}><option value="">All roles</option>{#each roles as one (one.name)}<option value={one.name}>{one.name}</option>{/each}</select>
+    </div>
     <ul class="rows border-y border-line">
-      {#each found.slice(0, most) as user (user.id)}
+      {#each users as user (user.id)}
         <li class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
           <span class="min-w-0 flex-1 basis-48">
             <span class="block truncate font-medium {user.disabled ? 'text-muted line-through' : ''}">{user.username}</span>
@@ -86,10 +119,18 @@
           {#if can('users:write')}<button class="btn btn-small" aria-label="Edit {user.username}" onclick={() => open(user)}>Edit</button>{/if}
         </li>
       {:else}
-        <li class="py-6 text-muted">Nobody fits “{query}”.</li>
+        <li class="py-6 text-muted">Nobody fits.</li>
       {/each}
     </ul>
-    <p class="mt-3 text-sm text-muted">{found.length > most ? `The first ${most} of ${found.length}. Type more of the name to find others.` : `${found.length} of ${users.length}`}</p>
+    <div class="mt-3 flex min-h-8 items-center justify-between gap-3">
+      <p class="text-sm text-muted tabular-nums" role="status">{total > most ? `${page * most + 1} to ${page * most + users.length} of ${total}` : many(total, 'user')}</p>
+      {#if total > most}
+        <div class="flex gap-2">
+          <button class="btn btn-small" disabled={page === 0} onclick={() => turn(-1)}>Previous</button>
+          <button class="btn btn-small" disabled={(page + 1) * most >= total} onclick={() => turn(1)}>Next</button>
+        </div>
+      {/if}
+    </div>
   {:else if !error}
     <div class="h-40 animate-pulse rounded-lg bg-layer" role="status"><span class="sr-only">Loading</span></div>
   {/if}
